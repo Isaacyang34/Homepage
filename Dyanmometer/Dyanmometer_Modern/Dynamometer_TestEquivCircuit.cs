@@ -2849,21 +2849,33 @@ namespace DynamometerHMI
                     }
                     if (numEquivVn != null && drVolt >= 50.0)
                     {
-                        numEquivVn.Value = (decimal)Math.Round(drVolt, 1);
+                        if (!isRatedDataReady || numEquivVn.Value <= 50.0m)
+                            numEquivVn.Value = (decimal)Math.Round(drVolt, 1);
                     }
                     if (numEquivIn != null && drCurr >= 0.5)
                     {
-                        numEquivIn.Value = (decimal)Math.Round(drCurr, 2);
+                        if (!isRatedDataReady || numEquivIn.Value <= 0.5m)
+                        {
+                            numEquivIn.Value = (decimal)Math.Round(drCurr, 2);
+                            WriteHmiLog("KEB_SYNC", string.Format("【帶入銘牌額定電流】依據 KEB dr.00 設定 IN = {0:F2} A", drCurr));
+                        }
+                        else
+                        {
+                            WriteHmiLog("KEB_SYNC", string.Format("【保留實測額定電流】KEB dr.00={0:F1}A (標稱上限)，保留卡片2實測額定電流={1:F2}A (IEEE 112 基準)", drCurr, numEquivIn.Value));
+                        }
                     }
                     if (numEquivNn != null && r_dr01.HasValue && r_dr01.Value > 100)
                     {
-                        numEquivNn.Value = (decimal)r_dr01.Value;
-                        int poles = kebMotorPoles2 > 0 ? kebMotorPoles2 : 4;
-                        double syncSpd = (120.0 * effectiveFreq) / poles;
-                        if (syncSpd > 0 && r_dr01.Value > 0)
+                        if (!isRatedDataReady || numEquivNn.Value <= 100m)
                         {
-                            double s = (syncSpd - r_dr01.Value) / syncSpd;
-                            if (s > 0 && numEquivSlip != null) numEquivSlip.Value = (decimal)Math.Round(s * 100.0, 2);
+                            numEquivNn.Value = (decimal)r_dr01.Value;
+                            int poles = kebMotorPoles2 > 0 ? kebMotorPoles2 : 4;
+                            double syncSpd = (120.0 * effectiveFreq) / poles;
+                            if (syncSpd > 0 && r_dr01.Value > 0)
+                            {
+                                double s = (syncSpd - r_dr01.Value) / syncSpd;
+                                if (s > 0 && numEquivSlip != null) numEquivSlip.Value = (decimal)Math.Round(s * 100.0, 2);
+                            }
                         }
                     }
                     if (lblNoLoadItemStatus != null && effectiveFreq > 1.0)
@@ -2873,7 +2885,14 @@ namespace DynamometerHMI
                     }
                     if (lblRatedItemStatus != null && r_dr01.HasValue)
                     {
-                        lblRatedItemStatus.Text = string.Format("[O] 已同步變頻器銘牌: {0:F0}V, {1:F1}A, {2}rpm", drVolt, drCurr, r_dr01.Value);
+                        if (isRatedDataReady && numEquivIn != null && numEquivIn.Value > 0.5m)
+                        {
+                            lblRatedItemStatus.Text = string.Format("[O] 實測S1額定點鎖定 (IN={0:F2}A, NN={1:F0}rpm) | KEB銘牌({2:F0}V, {3:F1}A)", numEquivIn.Value, numEquivNn.Value, drVolt, drCurr);
+                        }
+                        else
+                        {
+                            lblRatedItemStatus.Text = string.Format("[O] 已同步變頻器銘牌: {0:F0}V, {1:F1}A, {2}rpm", drVolt, drCurr, r_dr01.Value);
+                        }
                         lblRatedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
                     }
                 });
@@ -3157,6 +3176,8 @@ namespace DynamometerHMI
             {
                 double inRated = (double)numEquivIn.Value;
                 if (inRated <= 0.5) inRated = 32.3;
+                string inSourceTag = (isRatedDataReady && numEquivIn != null && numEquivIn.Value > 0.5m) ? "S1實測額定(IEEE 112 基準)" : "變頻器銘牌dr.00標稱";
+                WriteHmiLog("EQUIV", string.Format("【堵轉掃描基準】目標額定電流 IN = {0:F2} A ({1})", inRated, inSourceTag));
 
                 // 記錄變頻器原始運轉控制來源 (oP.01: 7=半自動端子, 8=全自動通訊)，以便試驗結束後安全還原
                 origOp01 = KebReadParamWithDll(com, baud, node, 0x0301);
@@ -3800,6 +3821,7 @@ namespace DynamometerHMI
                     sb.AppendLine("# TestCategory: EquivalentCircuit_Locked_8Freq_Summary");
                     sb.AppendLine("# TestStatus: COMPLETED");
                     sb.AppendLine(string.Format("# RatedCurrent_IN_A: {0}", numEquivIn.Value));
+                    sb.AppendLine(string.Format("# RatedCurrent_Source: {0}", (isRatedDataReady && numEquivIn != null && numEquivIn.Value > 0.5m) ? "S1_Measured_Rated_Current (IEEE Std 112)" : "KEB_Inverter_Nominal_Rating (dr.00)"));
                     sb.AppendLine(string.Format("# BaseVoltage_V: {0}", originalUf09Val));
                     sb.AppendLine(string.Format("# GeneratedTime: {0:yyyy-MM-dd HH:mm:ss}", DateTime.Now));
                     sb.AppendLine("# SamplingNote: 達到額定電流後採樣30筆電氣量 剔除電流最高5筆與最低5筆 取中間20筆算術平均");
@@ -4104,6 +4126,22 @@ namespace DynamometerHMI
                     return;
                 }
 
+                // 【額定工況物理一致性交叉驗證】檢查視在功率 S_N 與實功 P_N (防止 50A 標稱上限誤填導致失真)
+                double PN_kW = (double)numEquivPn.Value;
+                if (VN > 0 && IN > 0 && PN_kW > 0)
+                {
+                    double S_kVA = (Math.Sqrt(3.0) * VN * IN) / 1000.0;
+                    double apparentPF = PN_kW / S_kVA;
+                    if (apparentPF > 1.0)
+                    {
+                        WriteHmiLog("EQUIV_WARN", string.Format("【額定電氣量異常】計算功率因數 PF={0:F3} > 1.0 (PN={1:F2}kW, S={2:F2}kVA)，請檢查 VN 或 IN 是否偏低！", apparentPF, PN_kW, S_kVA));
+                    }
+                    else if (apparentPF < 0.65)
+                    {
+                        WriteHmiLog("EQUIV_WARN", string.Format("【額定電氣量注意】計算功率因數 PF={0:F3} 偏低 (PN={1:F2}kW, IN={2:F2}A, S={3:F2}kVA)。若 IN 使用變頻器上限(50A)，建議修正為 S1 實測額定電流以符合真實馬達工作點！", apparentPF, PN_kW, IN, S_kVA));
+                    }
+                }
+
                 EquivCircuitResult res = new EquivCircuitResult();
 
                 // 1. 堵轉實驗參數 (Locked-Rotor Test - 單相等效)
@@ -4281,7 +4319,8 @@ namespace DynamometerHMI
                     double nnValAuto = (numEquivNn != null && numEquivNn.Value > 0) ? (double)numEquivNn.Value : 1500.0;
                     double ratedFreqAuto = Math.Round(nnValAuto * 4.0 / 120.0, 2);
                     if (ratedFreqAuto < 10.0) ratedFreqAuto = 50.0;
-                    sbAuto.AppendLine(string.Format("# Rated:  VN={0:F1} V, IN={1:F2} A, PN={2:F3} kW, TN={3:F2} Nm, NN={4:F0} rpm, fN={5:F2} Hz, sN={6:F2} %, PFN={7:F3}", numEquivVn.Value, numEquivIn.Value, numEquivPn.Value, numEquivTn.Value, numEquivNn.Value, ratedFreqAuto, numEquivSlip.Value, numEquivPfn.Value));
+                    string rSourceTag = (isRatedDataReady && numEquivIn != null && numEquivIn.Value > 0.5m) ? "S1_Measured_Rated (IEEE Std 112)" : "KEB_Inverter_Nominal_Limit";
+                    sbAuto.AppendLine(string.Format("# Rated:  VN={0:F1} V, IN={1:F2} A, PN={2:F3} kW, TN={3:F2} Nm, NN={4:F0} rpm, fN={5:F2} Hz, sN={6:F2} %, PFN={7:F3} ({8})", numEquivVn.Value, numEquivIn.Value, numEquivPn.Value, numEquivTn.Value, numEquivNn.Value, ratedFreqAuto, numEquivSlip.Value, numEquivPfn.Value, rSourceTag));
                     sbAuto.AppendLine(string.Format("# Locked: Vk={0:F1} V, Ik={1:F2} A, Pk={2:F1} W, PFk={3:F3}", numEquivVk.Value, numEquivIk.Value, numEquivPk.Value, numEquivPfk.Value));
                     sbAuto.AppendLine(string.Format("# Stator: R1={0:F4} Ω", r1StatorVal));
                     sbAuto.AppendLine("# ========================================================================================");

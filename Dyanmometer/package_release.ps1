@@ -1,5 +1,5 @@
-﻿param(
-    [string]$Version = "2.11.4",
+param(
+    [string]$Version = "2.11.10",
     [switch]$NoPush = $false
 )
 
