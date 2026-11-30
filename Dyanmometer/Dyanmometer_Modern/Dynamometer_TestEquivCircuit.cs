@@ -138,6 +138,7 @@ namespace DynamometerHMI
             public double I;
             public double P;
             public double PF;
+            public double Freq;
         }
 
         public class LockedFreqSweepItem
@@ -146,6 +147,9 @@ namespace DynamometerHMI
             public string FreqName;      // 例如 "(1) 額定頻率"
             public double FreqRatio;     // 1.0, 0.25, 0.30, 0.40, 0.50, 0.60, 2.0, 4.0
             public double TargetFreq;    // 實際目標頻率 (Hz)
+            public double ActualFreq;    // 實測輸出頻率 (Hz)
+            public bool IsFreqReached;   // 實測頻率是否達到目標頻率 (8% 或 2Hz 內)
+            public string StatusMessage; // 狀態說明
             public int StartVoltage;     // 1/10 額定電壓 (V)
             public int EstimatedVoltage; // 5步1V估測目標電壓 (V)
             public int ConvergedUf09;    // 最終收斂 uf09 (V)
@@ -2753,6 +2757,37 @@ namespace DynamometerHMI
             return curI;
         }
 
+        private double GetAccurateActualFrequency(int driveId, double targetFreq)
+        {
+            // 1. 優先使用 WT333E 實測電流基波頻率 (馬達電感自然濾波 PWM 載波，最真實反映電機輸入頻率)
+            if (wtFreqI > 2.0f && Math.Abs(wtFreqI - targetFreq) / targetFreq <= 0.20)
+            {
+                return (double)wtFreqI;
+            }
+
+            // 2. 次選 WT333E 電壓基波頻率 (若電壓 > 30V 且未受載波雜訊干擾)
+            if (wtFreqU > 2.0f && wtFreqU <= 400.0f && Math.Abs(wtFreqU - targetFreq) / targetFreq <= 0.20)
+            {
+                return (double)wtFreqU;
+            }
+
+            // 3. 讀取變頻器實際輸出頻率 (ru.03 / kebFrequency)
+            double kebFreq = (driveId == 1) ? kebFrequency1 : kebFrequency2;
+            if (kebFreq > 1.0)
+            {
+                return kebFreq;
+            }
+
+            // 4. 若上述偏差偏大，檢查 WT333E 實測值（即使偏差較大，也代表硬體真實輸出頻率）
+            if (wtFreqI > 1.0f && wtFreqI <= 400.0f) return (double)wtFreqI;
+            if (wtFreqU > 1.0f && wtFreqU <= 400.0f && (actVoltageSigma >= 30.0 || wtFreqU < 150.0f)) return (double)wtFreqU;
+
+            // 5. 全局 actFrequency
+            if (actFrequency > 1.0 && actFrequency <= 400.0) return actFrequency;
+
+            return targetFreq;
+        }
+
         // (1) 額定頻率 dr 和 uf 參數蒐集與同步檢查
         private bool CheckAndCollectDrUfParams(bool showSuccessDialog = true)
         {
@@ -3307,6 +3342,21 @@ namespace DynamometerHMI
                     KebWriteParam32(com, baud, node, 0x0303, (int)Math.Round(targetRpm * 8), string.Format("堵轉轉速 (oP.03)", fTest));
                     try { KebWriteParamWithDll(com, baud, node, 0x0303, (int)Math.Round(targetRpm * 8)); } catch { }
 
+                    // 預先自變頻器讀取 oP.10 (正轉最高轉速限制)，若設定值小於目標轉速，提前在日誌警示
+                    try {
+                        int? op10Val = KebReadParamWithDll(com, baud, node, 0x030A);
+                        if (op10Val.HasValue && op10Val.Value > 0)
+                        {
+                            double maxLimRpm = op10Val.Value * 0.125;
+                            double maxLimFreq = (maxLimRpm * poles) / 120.0;
+                            if (targetRpm > maxLimRpm + 10.0)
+                            {
+                                WriteHmiLog("EQUIV_WARN", string.Format("【變頻器極限轉速預警】{0} 目標轉速 {1:F0}rpm ({2:F1}Hz) 超出變頻器 oP.10 最高轉速設定 ({3:F0}rpm ≈ {4:F1}Hz)！變頻器輸出頻率將被硬體箝制！",
+                                    item.FreqName, targetRpm, fTest, maxLimRpm, maxLimFreq));
+                            }
+                        }
+                    } catch { }
+
                     this.Invoke((MethodInvoker)delegate {
                         lblEquivCurUf09.Text = string.Format("uf09: {0} V (已確認降壓)", curV);
                         lblLockedItemStatus.Text = string.Format("[AI] {0} ({1:F1}Hz) 起始電壓: {2}V, Sy.52={3:F0}rpm，啟動安全低壓激磁...", item.FreqName, fTest, curV, targetRpm);
@@ -3465,35 +3515,44 @@ namespace DynamometerHMI
                         double curI = (actCurrentSigma > 0.05) ? actCurrentSigma : ((wtI1 + wtI2 + wtI3) / 3.0);
                         double p = (actElecPower > 0.001) ? (actElecPower * 1000.0) : (wtP1 + wtP2 + wtP3);
                         double pf = (wtPFSig > 0.0) ? wtPFSig : 0.29;
-                        samples.Add(new LockedSamplePoint { V = v, I = curI, P = p, PF = pf });
-                        WriteEquivRecordRow(string.Format("Sample_{0}of30", s + 1), item.FreqName, fTest, curV, string.Format("穩定額定流連續採樣 #{0}", s + 1));
+                        double curF = GetAccurateActualFrequency(driveId, fTest);
+                        samples.Add(new LockedSamplePoint { V = v, I = curI, P = p, PF = pf, Freq = curF });
+                        WriteEquivRecordRow(string.Format("Sample_{0}of30", s + 1), item.FreqName, fTest, curV, string.Format("穩定額定流連續採樣 #{0} (實測f={1:F1}Hz)", s + 1, curF));
                     }
 
                     if (!isLockedSweepRunning) break;
 
                     if (samples.Count == 30)
                     {
-                        // 排序並剔除最高最低各 5 筆
+                        // 排序並剔除最高最低各 5 筆 (以電流為排序基準)
                         samples.Sort((a, b) => a.I.CompareTo(b.I));
-                        double sumV = 0, sumI = 0, sumP = 0, sumPF = 0;
+                        double sumV = 0, sumI = 0, sumP = 0, sumPF = 0, sumF = 0;
                         for (int s = 5; s < 25; s++)
                         {
                             sumV += samples[s].V;
                             sumI += samples[s].I;
                             sumP += samples[s].P;
                             sumPF += samples[s].PF;
+                            sumF += samples[s].Freq;
                         }
                         double avgV = sumV / 20.0;
                         double avgI = sumI / 20.0;
                         double avgP = sumP / 20.0;
                         double avgPF = sumPF / 20.0;
+                        double avgF = sumF / 20.0;
 
                         item.AvgVk = avgV;
                         item.AvgIk = avgI;
                         item.AvgPk = avgP;
                         item.AvgPFk = avgPF;
+                        item.ActualFreq = avgF;
 
-                        // 物理漏抗與電感換算
+                        // 頻率達標檢驗：實測頻率偏差在 8% 或 2.0Hz 以內視為達標
+                        double fDiffRatio = (fTest > 0) ? Math.Abs(avgF - fTest) / fTest : 0.0;
+                        bool isFreqReached = (avgF > 0.5) && (fDiffRatio <= 0.08 || Math.Abs(avgF - fTest) <= 2.0);
+                        item.IsFreqReached = isFreqReached;
+
+                        // 物理漏抗與電感換算：若頻率受限未達標，換算漏電感與折算漏抗以真實運轉頻率 avgF 進行換算，防止假高頻導致數值虛假砍半！
                         double vPh = avgV / Math.Sqrt(3.0);
                         double iPh = avgI;
                         double pPh = avgP / 3.0;
@@ -3501,9 +3560,14 @@ namespace DynamometerHMI
                         double rk = (iPh > 0.01) ? (pPh / (iPh * iPh)) : 0.05;
                         double xk_sqr = (zk * zk) - (rk * rk);
                         double xk_meas = xk_sqr > 0 ? Math.Sqrt(xk_sqr) : 0.1;
-                        double xk_ref = xk_meas / fRatio;
-                        double omega_test = 2.0 * Math.PI * fTest;
-                        double lk_mH = (xk_meas / omega_test) * 1000.0;
+
+                        double effectiveFreq = (isFreqReached || avgF <= 0.5) ? fTest : avgF;
+                        double effectiveRatio = (isFreqReached || avgF <= 0.5) ? fRatio : (avgF / f0);
+                        if (effectiveRatio <= 0.01) effectiveRatio = fRatio;
+
+                        double xk_ref = xk_meas / effectiveRatio;
+                        double omega_actual = 2.0 * Math.PI * effectiveFreq;
+                        double lk_mH = (xk_meas / omega_actual) * 1000.0;
 
                         item.Xk_meas = xk_meas;
                         item.Xk_ref = xk_ref;
@@ -3511,8 +3575,22 @@ namespace DynamometerHMI
                         item.IsCompleted = true;
                         item.TestTime = DateTime.Now;
 
-                        WriteEquivRecordRow("Freq_Point_Summary", item.FreqName, fTest, curV, string.Format("20筆平均彙總: Vk={0:F1}V, Ik={1:F2}A, Pk={2:F1}W, PFk={3:F3} | Xk_meas={4:F4}Ω, Xk_ref={5:F4}Ω, Lk={6:F3}mH",
-                            avgV, avgI, avgP, avgPF, xk_meas, xk_ref, lk_mH));
+                        if (isFreqReached)
+                        {
+                            item.StatusMessage = "達標完成";
+                            WriteEquivRecordRow("Freq_Point_Summary", item.FreqName, fTest, curV, string.Format("20筆平均彙總 (頻率達標): Vk={0:F1}V, Ik={1:F2}A, Pk={2:F1}W, PFk={3:F3} | Xk_meas={4:F4}Ω, Xk_ref={5:F4}Ω, Lk={6:F3}mH (實測f={7:F1}Hz)",
+                                avgV, avgI, avgP, avgPF, xk_meas, xk_ref, lk_mH, avgF));
+                            WriteHmiLog("EQUIV_LOCKED", string.Format("【堵轉 30 筆採樣完成·頻率達標】{0} (目標{1:F1}Hz / 實測{2:F1}Hz): 去5高5低平均 -> Vk={3:F1}V, Ik={4:F2}A, Pk={5:F1}W, PFk={6:F3} | Xk_meas={7:F4}Ω, Xk_ref={8:F4}Ω, Lk={9:F3}mH",
+                                item.FreqName, fTest, avgF, avgV, avgI, avgP, avgPF, xk_meas, xk_ref, lk_mH));
+                        }
+                        else
+                        {
+                            item.StatusMessage = string.Format("[!] 頻率未達標 (實測{0:F1}Hz/目標{1:F1}Hz)", avgF, fTest);
+                            WriteEquivRecordRow("Freq_Point_Summary", item.FreqName, fTest, curV, string.Format("20筆平均彙總 (頻率受限警示): Vk={0:F1}V, Ik={1:F2}A, Pk={2:F1}W, PFk={3:F3} | Xk_meas={4:F4}Ω, Xk_ref={5:F4}Ω, Lk={6:F3}mH (實測f={7:F1}Hz未達標)",
+                                avgV, avgI, avgP, avgPF, xk_meas, xk_ref, lk_mH, avgF));
+                            WriteHmiLog("EQUIV_WARN", string.Format("【堵轉採樣警示·頻率受限】{0} 目標頻率為 {1:F1}Hz，但實測頻率僅達 {2:F1}Hz (偏差 {3:P1})！疑似受限於變頻器最高輸出頻率參數 (如 oP.10) 或上限限制！Lk 與 Xk_ref 已改按實測 {2:F1}Hz 正確換算，防止數值虛假砍半。",
+                                item.FreqName, fTest, avgF, fDiffRatio));
+                        }
 
                         // 若為當前介面選中頻率，回填至卡片數值框
                         if (idx == cmbEquivLockedFreq.SelectedIndex)
@@ -3526,8 +3604,18 @@ namespace DynamometerHMI
                             });
                         }
 
-                        WriteHmiLog("EQUIV_LOCKED", string.Format("【堵轉 30 筆採樣完成】{0} ({1:F1}Hz): 去5高5低平均 -> Vk={2:F1}V, Ik={3:F2}A, Pk={4:F1}W, PFk={5:F3} | Xk_meas={6:F4}Ω, Xk_ref={7:F4}Ω, Lk={8:F3}mH",
-                            item.FreqName, fTest, avgV, avgI, avgP, avgPF, xk_meas, xk_ref, lk_mH));
+                        this.Invoke((MethodInvoker)delegate {
+                            if (isFreqReached)
+                            {
+                                lblLockedItemStatus.Text = string.Format("[O] {0} 完成: 頻率達標 ({1:F1}Hz), Vk={2:F1}V, Ik={3:F2}A", item.FreqName, avgF, avgV, avgI);
+                                lblLockedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
+                            }
+                            else
+                            {
+                                lblLockedItemStatus.Text = string.Format("[!] {0} 警示: 頻率受限！(目標 {1:F1}Hz / 實測僅 {2:F1}Hz)", item.FreqName, fTest, avgF);
+                                lblLockedItemStatus.ForeColor = Color.FromArgb(220, 38, 38);
+                            }
+                        });
                     }
 
                     // 單頻或各步完成後，先停機切斷激磁，再推進下一頻率
@@ -3608,18 +3696,54 @@ namespace DynamometerHMI
                 //    使用 BeginInvoke 確保背景線程立刻完成退出並進入 finally，絕不卡死在 MessageBox 上！
                 if (!singleFreqMode)
                 {
-                    this.BeginInvoke((MethodInvoker)delegate {
-                        MessageBox.Show("三相感應馬達 8 個頻率點堵轉試驗全數完成！\r\n\r\n所有頻率均已採樣 30 筆電氣數據並完成去 5 高 5 低平均運算。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。\r\n即將開啟 8 頻率完整成果紀錄表。",
-                            "全頻掃描完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        ShowLockedSweepResultsDialog();
-                    });
+                    var limitedItems = lockedSweepItems.Where(it => it.IsCompleted && !it.IsFreqReached).ToList();
+                    if (limitedItems.Count > 0)
+                    {
+                        StringBuilder sbWarn = new StringBuilder();
+                        sbWarn.AppendLine("【[!] 警告：檢測到部分頻率未達目標頻率】\r\n");
+                        sbWarn.AppendLine("試驗已完成採樣並安全斷電，但檢測到下列頻率點輸出受限：");
+                        foreach (var lim in limitedItems)
+                        {
+                            sbWarn.AppendLine(string.Format(" - {0}: 目標 {1:F1} Hz -> 實測僅 {2:F1} Hz (受限)", lim.FreqName, lim.TargetFreq, lim.ActualFreq));
+                        }
+                        sbWarn.AppendLine("\r\n【受限原因推斷與處置建議】：");
+                        sbWarn.AppendLine("1. 變頻器之最高輸出頻率設定 (如 oP.10 / 最高運轉轉速) 設定值偏低，箝制了高頻輸出。");
+                        sbWarn.AppendLine("2. 變頻器 V/F 曲線最高截止頻率或基底電壓限制。");
+                        sbWarn.AppendLine("3. 系統已自動依實測頻率進行客觀漏抗折算，請檢查變頻器參數設定後再行重測！");
+
+                        this.BeginInvoke((MethodInvoker)delegate {
+                            MessageBox.Show(sbWarn.ToString(), "堵轉試驗警示·部分頻率未達標", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            ShowLockedSweepResultsDialog();
+                        });
+                    }
+                    else
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate {
+                            MessageBox.Show("三相感應馬達 8 個頻率點堵轉試驗全數完成！\r\n\r\n所有 8 個頻率均成功達到目標頻率，並完成 30 筆電氣數據去極端值平均。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。\r\n即將開啟 8 頻率完整成果紀錄表。",
+                                "全頻掃描完成 (全數達標)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            ShowLockedSweepResultsDialog();
+                        });
+                    }
                 }
                 else
                 {
-                    this.BeginInvoke((MethodInvoker)delegate {
-                        MessageBox.Show(string.Format("【{0}】堵轉自適應試驗完成！\r\n\r\n已成功採樣 30 筆電氣量並完成去極端值平均運算，數據已填入堵轉卡片。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。\r\n(測試過程純電氣量已自動記錄於馬達目錄)", lockedSweepItems[singleFreqIndex].FreqName),
-                            "單頻試驗完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    });
+                    var itemSingle = lockedSweepItems[singleFreqIndex];
+                    if (itemSingle.IsCompleted && !itemSingle.IsFreqReached)
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate {
+                            MessageBox.Show(string.Format("【[!] 警告：{0} 未達目標頻率】\r\n\r\n目標設定頻率：{1:F1} Hz\r\n實測輸出頻率：{2:F1} Hz (輸出受限)\r\n\r\n機台已安全斷電停機。\r\n請檢查變頻器最高頻率限制 (oP.10) 後重新測試！",
+                                itemSingle.FreqName, itemSingle.TargetFreq, itemSingle.ActualFreq),
+                                "單頻試驗警示·頻率受限", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        });
+                    }
+                    else
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate {
+                            MessageBox.Show(string.Format("【{0}】堵轉自適應試驗完成！\r\n\r\n實測頻率 ({1:F1} Hz) 達到目標值，已成功採樣 30 筆電氣量並填入堵轉卡片。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。",
+                                itemSingle.FreqName, itemSingle.ActualFreq),
+                                "單頻試驗完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        });
+                    }
                 }
             }
             catch (Exception ex)
@@ -3712,7 +3836,8 @@ namespace DynamometerHMI
             dgv.Columns.Add("Index", "項次");
             dgv.Columns.Add("FreqName", "試驗頻率項目");
             dgv.Columns.Add("FreqRatio", "頻率比");
-            dgv.Columns.Add("TargetFreq", "試驗頻率 (Hz)");
+            dgv.Columns.Add("TargetFreq", "目標頻率 (Hz)");
+            dgv.Columns.Add("ActualFreq", "實測頻率 (Hz)");
             dgv.Columns.Add("AvgVk", "平均Vk (V)");
             dgv.Columns.Add("AvgIk", "平均Ik (A)");
             dgv.Columns.Add("AvgPk", "平均Pk (W)");
@@ -3721,33 +3846,64 @@ namespace DynamometerHMI
             dgv.Columns.Add("Lk_mH", "漏電感 (mH)");
             dgv.Columns.Add("Status", "狀態");
 
-            dgv.Columns["Index"].FillWeight = 40;
-            dgv.Columns["FreqName"].FillWeight = 110;
-            dgv.Columns["FreqRatio"].FillWeight = 55;
-            dgv.Columns["TargetFreq"].FillWeight = 75;
-            dgv.Columns["AvgVk"].FillWeight = 65;
-            dgv.Columns["AvgIk"].FillWeight = 65;
-            dgv.Columns["AvgPk"].FillWeight = 75;
-            dgv.Columns["AvgPFk"].FillWeight = 55;
-            dgv.Columns["Xk_ref"].FillWeight = 75;
-            dgv.Columns["Lk_mH"].FillWeight = 75;
-            dgv.Columns["Status"].FillWeight = 60;
+            dgv.Columns["Index"].FillWeight = 35;
+            dgv.Columns["FreqName"].FillWeight = 100;
+            dgv.Columns["FreqRatio"].FillWeight = 50;
+            dgv.Columns["TargetFreq"].FillWeight = 65;
+            dgv.Columns["ActualFreq"].FillWeight = 65;
+            dgv.Columns["AvgVk"].FillWeight = 60;
+            dgv.Columns["AvgIk"].FillWeight = 60;
+            dgv.Columns["AvgPk"].FillWeight = 70;
+            dgv.Columns["AvgPFk"].FillWeight = 50;
+            dgv.Columns["Xk_ref"].FillWeight = 70;
+            dgv.Columns["Lk_mH"].FillWeight = 70;
+            dgv.Columns["Status"].FillWeight = 110;
 
             foreach (var it in lockedSweepItems)
             {
-                dgv.Rows.Add(
+                string statusText;
+                Color statusColor = Color.Black;
+                if (!it.IsCompleted)
+                {
+                    statusText = "[--] 待測";
+                    statusColor = Color.Gray;
+                }
+                else if (it.IsFreqReached)
+                {
+                    statusText = "[O] 達標完成";
+                    statusColor = Color.FromArgb(16, 185, 129);
+                }
+                else
+                {
+                    statusText = string.Format("[!] 頻率受限({0:F1}Hz)", it.ActualFreq);
+                    statusColor = Color.FromArgb(220, 38, 38);
+                }
+
+                int rIndex = dgv.Rows.Add(
                     it.Index,
                     it.FreqName,
                     string.Format("{0:F2}x", it.FreqRatio),
                     string.Format("{0:F1}", it.TargetFreq),
+                    it.IsCompleted ? it.ActualFreq.ToString("F1") : "--",
                     it.IsCompleted ? it.AvgVk.ToString("F1") : "--",
                     it.IsCompleted ? it.AvgIk.ToString("F2") : "--",
                     it.IsCompleted ? it.AvgPk.ToString("F1") : "--",
                     it.IsCompleted ? it.AvgPFk.ToString("F3") : "--",
                     it.IsCompleted ? it.Xk_ref.ToString("F4") : "--",
                     it.IsCompleted ? it.Lk_mH.ToString("F3") : "--",
-                    it.IsCompleted ? "[O] 已完成" : "[--] 待測"
+                    statusText
                 );
+
+                if (statusColor != Color.Black)
+                {
+                    dgv.Rows[rIndex].Cells["Status"].Style.ForeColor = statusColor;
+                    dgv.Rows[rIndex].Cells["Status"].Style.Font = new Font("微軟正黑體", 9f, FontStyle.Bold);
+                    if (!it.IsFreqReached && it.IsCompleted)
+                    {
+                        dgv.Rows[rIndex].Cells["ActualFreq"].Style.ForeColor = Color.FromArgb(220, 38, 38);
+                        dgv.Rows[rIndex].Cells["ActualFreq"].Style.Font = new Font("微軟正黑體", 9f, FontStyle.Bold);
+                    }
+                }
             }
 
             // 底部按鈕列
@@ -3860,15 +4016,17 @@ namespace DynamometerHMI
                     sb.AppendLine(string.Format("# GeneratedTime: {0:yyyy-MM-dd HH:mm:ss}", DateTime.Now));
                     sb.AppendLine("# SamplingNote: 達到額定電流後採樣30筆電氣量 剔除電流最高5筆與最低5筆 取中間20筆算術平均");
                     sb.AppendLine("# ========================================================================================");
-                    sb.AppendLine("項次,試驗頻率項目,頻率比,試驗頻率(Hz),平均電壓Vk(V),平均電流Ik(A),平均功率Pk(W),平均功率因數PFk,實測漏抗Xk_meas(Ω),折算額定漏抗Xk_ref(Ω),換算漏電感Lk(mH),測試時間,狀態");
+                    sb.AppendLine("項次,試驗頻率項目,頻率比,目標頻率(Hz),實測頻率(Hz),平均電壓Vk(V),平均電流Ik(A),平均功率Pk(W),平均功率因數PFk,實測漏抗Xk_meas(Ω),折算額定漏抗Xk_ref(Ω),換算漏電感Lk(mH),測試時間,狀態");
 
                     foreach (var it in lockedSweepItems)
                     {
-                        sb.AppendLine(string.Format("{0},{1},{2:F2}x,{3:F1},{4:F2},{5:F2},{6:F1},{7:F3},{8:F4},{9:F4},{10:F3},{11:yyyy-MM-dd HH:mm:ss},{12}",
+                        string stDesc = !it.IsCompleted ? "未完成" : (it.IsFreqReached ? "達標完成" : string.Format("頻率未達標(實測{0:F1}Hz/目標{1:F1}Hz)", it.ActualFreq, it.TargetFreq));
+                        sb.AppendLine(string.Format("{0},{1},{2:F2}x,{3:F1},{4:F1},{5:F2},{6:F2},{7:F1},{8:F3},{9:F4},{10:F4},{11:F3},{12:yyyy-MM-dd HH:mm:ss},{13}",
                             it.Index,
                             it.FreqName,
                             it.FreqRatio,
                             it.TargetFreq,
+                            it.ActualFreq,
                             it.AvgVk,
                             it.AvgIk,
                             it.AvgPk,
@@ -3877,7 +4035,7 @@ namespace DynamometerHMI
                             it.Xk_ref,
                             it.Lk_mH,
                             it.TestTime,
-                            it.IsCompleted ? "已完成" : "未完成"));
+                            stDesc));
                     }
 
                     string outContent = sb.ToString();
@@ -5138,15 +5296,23 @@ namespace DynamometerHMI
                     double freq = targetFreq;
                     if (targetFreq > 0.5)
                     {
-                        // 堵轉測試為嚴格受控試驗：試驗頻率嚴格鎖定受控設定目標 (例如 12.5Hz, 15Hz, 50Hz)
-                        // 物理防禦：若 WT333E 電壓過零受極低壓 (21V) 下變頻器窄脈寬 PWM 載波干擾測得 355Hz 等載波雜訊，嚴格剔除
-                        // 若實測電流頻率 (經過馬達漏抗天然平滑濾波) 或電壓頻率在 15% 偏差範圍內，可採納實測值；否則一律採納受控基準 targetFreq
-                        if (wtFreqI > 0.5f && Math.Abs(wtFreqI - targetFreq) / targetFreq <= 0.15)
+                        // 堵轉測試為嚴格受控試驗：實測頻率優先取 WT333E 電流頻率 (經馬達電感自然濾波 PWM 載波，最真實反映電機輸入頻率)
+                        // 次取變頻器實際輸出頻率 (ru.03) 或 WT333E 電壓頻率，絕不強制以 targetFreq 盲目覆寫未達標之實測數據！
+                        if (wtFreqI > 1.0f && wtFreqI <= 400.0f)
+                        {
                             freq = wtFreqI;
-                        else if (wtFreqU > 0.5f && Math.Abs(wtFreqU - targetFreq) / targetFreq <= 0.15)
+                        }
+                        else if (wtFreqU > 1.0f && wtFreqU <= 400.0f && (actVoltageSigma >= 30.0 || wtFreqU < 150.0f))
+                        {
                             freq = wtFreqU;
+                        }
                         else
-                            freq = targetFreq;
+                        {
+                            int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
+                            double kf = (driveId == 1) ? kebFrequency1 : kebFrequency2;
+                            if (kf > 1.0) freq = kf;
+                            else freq = (actFrequency > 0.5) ? actFrequency : targetFreq;
+                        }
                     }
                     else
                     {
