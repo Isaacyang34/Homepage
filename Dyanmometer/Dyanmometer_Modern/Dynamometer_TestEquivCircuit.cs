@@ -20,6 +20,8 @@ namespace DynamometerHMI
         // 馬達特徵指紋快取與狀態標籤
         private string cachedEquivDrFingerprint = "";
         private string cachedEquivMotorName = "";
+        private Label lblEquivMotorTag;
+        private ComboBox cmbEquivMotorSelect;
         private Label lblEquivMotorStatus;
         private Button btnEquivRefreshFingerprint;
         private Button btnEquivClearAllData;
@@ -245,18 +247,57 @@ namespace DynamometerHMI
             TableLayoutPanel tlpTopBar = new TableLayoutPanel()
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 4,
+                ColumnCount = 6,
                 RowCount = 1
             };
-            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150f));
-            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125f));
-            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125f));
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 75f));   // 待測馬達:
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180f));  // cmbEquivMotorSelect
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));   // lblEquivMotorStatus
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120f));  // btnEquivRefreshFingerprint
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125f));  // btnEquivManualRecord
+            tlpTopBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 105f));  // btnEquivClearAllData
+
+            lblEquivMotorTag = new Label()
+            {
+                Text = "待測馬達:",
+                Font = new Font("微軟正黑體", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(51, 65, 85),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+
+            cmbEquivMotorSelect = new ComboBox()
+            {
+                DropDownStyle = ComboBoxStyle.DropDown,
+                Font = new Font("微軟正黑體", 9.5f, FontStyle.Bold),
+                BackColor = Color.FromArgb(248, 250, 252),
+                ForeColor = Color.FromArgb(15, 23, 42),
+                Dock = DockStyle.Fill,
+                Margin = new Padding(2, 7, 4, 4)
+            };
+            PopulateEquivMotorList();
+            cmbEquivMotorSelect.DropDown += (s, e) => PopulateEquivMotorList();
+            cmbEquivMotorSelect.SelectedIndexChanged += (s, e) => {
+                if (cmbEquivMotorSelect.SelectedItem != null)
+                {
+                    OnEquivMotorModelSelected(cmbEquivMotorSelect.SelectedItem.ToString());
+                }
+            };
+            cmbEquivMotorSelect.KeyDown += (s, e) => {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    OnEquivMotorModelSelected(cmbEquivMotorSelect.Text);
+                }
+            };
+            cmbEquivMotorSelect.Leave += (s, e) => {
+                OnEquivMotorModelSelected(cmbEquivMotorSelect.Text);
+            };
 
             lblEquivMotorStatus = new Label()
             {
-                Text = "[連線] 待測馬達: 【" + (!string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S") + "】 | B載台 dr 狀態: 讀取中... | 一致性: [O] 同一馬達測試記憶中",
-                Font = new Font("微軟正黑體", 10f, FontStyle.Bold),
+                Text = "B載台 dr 狀態: 讀取中... | 一致性: [O] 同一馬達測試記憶中",
+                Font = new Font("微軟正黑體", 9.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(15, 23, 42),
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft
@@ -286,7 +327,7 @@ namespace DynamometerHMI
 
             btnEquivRefreshFingerprint = new Button()
             {
-                Text = "[->] 刷新狀態",
+                Text = "[->] 重新偵測",
                 Font = new Font("微軟正黑體", 9f, FontStyle.Bold),
                 Dock = DockStyle.Fill,
                 BackColor = Color.FromArgb(241, 245, 249),
@@ -295,7 +336,30 @@ namespace DynamometerHMI
                 Margin = new Padding(3)
             };
             btnEquivRefreshFingerprint.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            btnEquivRefreshFingerprint.Click += (s, e) => RefreshEquivMotorStatus();
+            btnEquivRefreshFingerprint.Click += (s, e) => {
+                // 主動向 KEB 變頻器硬體查詢 dr 銘牌參數
+                bool readSuccess = false;
+                try
+                {
+                    readSuccess = CheckAndCollectDrUfParams(showSuccessDialog: false);
+                }
+                catch { }
+
+                PopulateEquivMotorList();
+                RefreshEquivMotorStatus();
+
+                if (readSuccess)
+                {
+                    string drSummary = FormatDrSummary(lastB_Dr00, lastB_Dr01, lastB_Dr02, lastB_Dr03, lastB_Dr04, lastB_Dr05);
+                    MessageBox.Show(string.Format("已成功向 KEB B載台變頻器讀取硬體銘牌參數：\r\n\r\n{0}\r\n\r\n目前待測馬達：【{1}】\r\n測試數據已重新匹配更新！",
+                        drSummary, motorModelName), "硬體偵測完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show(string.Format("已刷新馬達狀態列。\r\n(若 KEB 離線或通訊逾時，維持既有馬達設定)\r\n\r\n目前待測馬達：【{0}】",
+                        motorModelName), "狀態已刷新", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            };
 
             btnEquivClearAllData = new Button()
             {
@@ -316,10 +380,12 @@ namespace DynamometerHMI
                 }
             };
 
-            tlpTopBar.Controls.Add(lblEquivMotorStatus, 0, 0);
-            tlpTopBar.Controls.Add(btnEquivManualRecord, 1, 0);
-            tlpTopBar.Controls.Add(btnEquivRefreshFingerprint, 2, 0);
-            tlpTopBar.Controls.Add(btnEquivClearAllData, 3, 0);
+            tlpTopBar.Controls.Add(lblEquivMotorTag, 0, 0);
+            tlpTopBar.Controls.Add(cmbEquivMotorSelect, 1, 0);
+            tlpTopBar.Controls.Add(lblEquivMotorStatus, 2, 0);
+            tlpTopBar.Controls.Add(btnEquivRefreshFingerprint, 3, 0);
+            tlpTopBar.Controls.Add(btnEquivManualRecord, 4, 0);
+            tlpTopBar.Controls.Add(btnEquivClearAllData, 5, 0);
             pnlTopBar.Controls.Add(tlpTopBar);
 
             // 中間卡片網格：三大測試數據卡片 (橫向三等分 TableLayoutPanel, Dock: Fill 自適應填滿剩餘高度)
@@ -460,7 +526,21 @@ namespace DynamometerHMI
                 FlatStyle = FlatStyle.Flat
             };
             btnEquivLoadNoLoadFromTest.FlatAppearance.BorderColor = Color.FromArgb(186, 230, 253);
-            btnEquivLoadNoLoadFromTest.Click += (s, e) => LoadNoLoadDataFromTestTab(showPrompt: true);
+            btnEquivLoadNoLoadFromTest.Click += (s, e) => {
+                if ((Control.ModifierKeys & Keys.Shift) == Keys.Shift)
+                {
+                    BrowseAndLoadNoLoadCsv();
+                }
+                else
+                {
+                    LoadNoLoadDataFromTestTab(showPrompt: true);
+                }
+            };
+            ContextMenuStrip cmsNoLoad = new ContextMenuStrip();
+            cmsNoLoad.Font = new Font("微軟正黑體", 9f);
+            cmsNoLoad.Items.Add("[自動搜尋] 載入當前馬達最新空載檔", null, (s, e) => LoadNoLoadDataFromTestTab(showPrompt: true));
+            cmsNoLoad.Items.Add("[手動瀏覽] 選擇任意 CSV 檔案載入...", null, (s, e) => BrowseAndLoadNoLoadCsv());
+            btnEquivLoadNoLoadFromTest.ContextMenuStrip = cmsNoLoad;
 
             btnEquivCaptureLiveNoLoad = new Button()
             {
@@ -575,7 +655,21 @@ namespace DynamometerHMI
                 FlatStyle = FlatStyle.Flat
             };
             btnEquivLoadRatedFromTn.FlatAppearance.BorderColor = Color.FromArgb(153, 246, 228);
-            btnEquivLoadRatedFromTn.Click += (s, e) => LoadRatedDataFromTnTab(showPrompt: true);
+            btnEquivLoadRatedFromTn.Click += (s, e) => {
+                if ((Control.ModifierKeys & Keys.Shift) == Keys.Shift)
+                {
+                    BrowseAndLoadRatedCsv();
+                }
+                else
+                {
+                    LoadRatedDataFromTnTab(showPrompt: true);
+                }
+            };
+            ContextMenuStrip cmsRated = new ContextMenuStrip();
+            cmsRated.Font = new Font("微軟正黑體", 9f);
+            cmsRated.Items.Add("[自動搜尋] 載入當前馬達最新 S1 額定檔", null, (s, e) => LoadRatedDataFromTnTab(showPrompt: true));
+            cmsRated.Items.Add("[手動瀏覽] 選擇任意 CSV 檔案載入...", null, (s, e) => BrowseAndLoadRatedCsv());
+            btnEquivLoadRatedFromTn.ContextMenuStrip = cmsRated;
 
             btnEquivCaptureLiveRated = new Button()
             {
@@ -1003,7 +1097,21 @@ namespace DynamometerHMI
                 Margin = new Padding(1)
             };
             btnEquivLoadLockedFromTest.FlatAppearance.BorderColor = Color.FromArgb(186, 230, 253);
-            btnEquivLoadLockedFromTest.Click += (s, e) => LoadLockedDataFromTestTab(showPrompt: true);
+            btnEquivLoadLockedFromTest.Click += (s, e) => {
+                if ((Control.ModifierKeys & Keys.Shift) == Keys.Shift)
+                {
+                    BrowseAndLoadLockedCsv();
+                }
+                else
+                {
+                    LoadLockedDataFromTestTab(showPrompt: true);
+                }
+            };
+            ContextMenuStrip cmsLocked = new ContextMenuStrip();
+            cmsLocked.Font = new Font("微軟正黑體", 9f);
+            cmsLocked.Items.Add("[自動搜尋] 載入當前馬達最新堵轉檔", null, (s, e) => LoadLockedDataFromTestTab(showPrompt: true));
+            cmsLocked.Items.Add("[手動瀏覽] 選擇任意 CSV 檔案載入...", null, (s, e) => BrowseAndLoadLockedCsv());
+            btnEquivLoadLockedFromTest.ContextMenuStrip = cmsLocked;
 
             btnEquivCaptureLiveLocked = new Button()
             {
@@ -1453,81 +1561,224 @@ namespace DynamometerHMI
             return valid.Count > 0 ? valid.Average() : list.Average();
         }
 
-        // 1. 從馬達專屬資料夾載入空載紀錄檔 ({mName}_Equiv_NoLoad_Latest.csv 或歷史檔)
+        private static int FindColumnIndex(Dictionary<string, int> colMap, params string[] patterns)
+        {
+            if (colMap == null || patterns == null) return -1;
+            foreach (string p in patterns)
+            {
+                string lowP = p.ToLowerInvariant();
+                foreach (var kv in colMap)
+                {
+                    if (kv.Key.Equals(lowP, StringComparison.OrdinalIgnoreCase) || kv.Key.Contains(lowP))
+                    {
+                        return kv.Value;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        // 手動開啟對話框選擇空載紀錄檔
+        public bool BrowseAndLoadNoLoadCsv()
+        {
+            try
+            {
+                string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
+                var candidateDirs = GetMotorCandidateDirectories(mName);
+                string initDir = candidateDirs.FirstOrDefault(d => Directory.Exists(d)) ?? AppDomain.CurrentDomain.BaseDirectory;
+
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Title = string.Format("手動選擇【{0}】空載測試紀錄 CSV 檔", mName);
+                    ofd.Filter = "CSV 檔案 (*.csv)|*.csv|所有檔案 (*.*)|*.*";
+                    ofd.InitialDirectory = initDir;
+                    if (ofd.ShowDialog() == DialogResult.OK)
+                    {
+                        return ParseAndApplyNoLoadCsv(ofd.FileName, showPrompt: true);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("手動選擇空載檔案失敗: " + ex.Message, "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            return false;
+        }
+
+        // 解析並帶入空載數據
+        public bool ParseAndApplyNoLoadCsv(string filePath, bool showPrompt)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return false;
+                string[] lines = File.ReadAllLines(filePath, Encoding.UTF8);
+                if (lines.Length == 0) return false;
+
+                double avgSpd = 0, avgV = 0, avgI = 0, avgP_W = 0, avgPf = 0, avgFreq = 0;
+
+                // 1. 優先自標頭註解提取 (# AverageVoltage_V: ...)
+                foreach (string l in lines)
+                {
+                    string trimL = l.Trim();
+                    if (!trimL.StartsWith("#")) continue;
+                    if (trimL.StartsWith("# AverageVoltage_V:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
+                    else if (trimL.StartsWith("# AverageCurrent_A:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
+                    else if (trimL.StartsWith("# AveragePower_W:")) double.TryParse(trimL.Substring(17).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP_W);
+                    else if (trimL.StartsWith("# AveragePower_kW:"))
+                    {
+                        double pKw;
+                        if (double.TryParse(trimL.Substring(18).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pKw) && avgP_W <= 0) avgP_W = pKw * 1000.0;
+                    }
+                    else if (trimL.StartsWith("# AveragePowerFactor:")) double.TryParse(trimL.Substring(21).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
+                    else if (trimL.StartsWith("# AverageSpeed_rpm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgSpd);
+                    else if (trimL.StartsWith("# AverageFrequency_Hz:")) double.TryParse(trimL.Substring(22).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgFreq);
+                }
+
+                // 2. 若無註解標頭，則解析 CSV 欄位計算平均
+                if (avgV <= 0 || avgI <= 0)
+                {
+                    int headerRow = -1;
+                    Dictionary<string, int> colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string line = lines[i].Trim();
+                        if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+                        string[] parts = line.Split(',');
+                        if (parts.Length >= 3)
+                        {
+                            for (int c = 0; c < parts.Length; c++)
+                            {
+                                string col = parts[c].Trim().ToLowerInvariant();
+                                if (!colMap.ContainsKey(col)) colMap[col] = c;
+                            }
+                            headerRow = i;
+                            break;
+                        }
+                    }
+
+                    if (headerRow >= 0)
+                    {
+                        List<double> listV = new List<double>();
+                        List<double> listI = new List<double>();
+                        List<double> listP = new List<double>();
+                        List<double> listPf = new List<double>();
+                        List<double> listN = new List<double>();
+                        List<double> listF = new List<double>();
+
+                        int colV = FindColumnIndex(colMap, "voltage_v", "voltage", "u_rms", "v", "u");
+                        int colI = FindColumnIndex(colMap, "current_a", "current", "i_rms", "i");
+                        int colP = FindColumnIndex(colMap, "power_w", "power_kw", "power", "p_sum", "p");
+                        int colPf = FindColumnIndex(colMap, "powerfactor", "pf", "cosphi");
+                        int colN = FindColumnIndex(colMap, "speed_rpm", "speed", "rpm", "n");
+                        int colF = FindColumnIndex(colMap, "freq_hz", "frequency", "freq", "hz", "f");
+
+                        bool pIsKw = (colP >= 0 && colMap.Any(kv => kv.Value == colP && kv.Key.Contains("kw")));
+
+                        for (int i = headerRow + 1; i < lines.Length; i++)
+                        {
+                            string line = lines[i].Trim();
+                            if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+                            string[] p = line.Split(',');
+                            double val;
+                            if (colV >= 0 && colV < p.Length && double.TryParse(p[colV].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listV.Add(val);
+                            if (colI >= 0 && colI < p.Length && double.TryParse(p[colI].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listI.Add(val);
+                            if (colP >= 0 && colP < p.Length && double.TryParse(p[colP].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listP.Add(pIsKw ? val * 1000.0 : val);
+                            if (colPf >= 0 && colPf < p.Length && double.TryParse(p[colPf].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listPf.Add(val);
+                            if (colN >= 0 && colN < p.Length && double.TryParse(p[colN].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listN.Add(val);
+                            if (colF >= 0 && colF < p.Length && double.TryParse(p[colF].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listF.Add(val);
+                        }
+
+                        if (listV.Count > 0) avgV = CalculateTrimmedMean(listV, 0.1);
+                        if (listI.Count > 0) avgI = CalculateTrimmedMean(listI, 0.1);
+                        if (listP.Count > 0) avgP_W = CalculateTrimmedMean(listP, 0.1);
+                        if (listPf.Count > 0) avgPf = CalculateTrimmedMean(listPf, 0.1);
+                        if (listN.Count > 0) avgSpd = CalculateTrimmedMean(listN, 0.1);
+                        if (listF.Count > 0) avgFreq = CalculateTrimmedMean(listF, 0.1);
+                    }
+                }
+
+                if (avgV > 10.0 && avgI > 0.05)
+                {
+                    numEquivV0.Value = (decimal)Math.Round(avgV, 1);
+                    numEquivI0.Value = (decimal)Math.Round(avgI, 2);
+                    if (avgP_W > 0) numEquivP0.Value = (decimal)Math.Round(avgP_W, 1);
+                    if (avgPf > 0) numEquivPf0.Value = (decimal)Math.Round(avgPf, 3);
+                    if (avgSpd > 0) numEquivN0.Value = (decimal)Math.Round(avgSpd);
+                    if (avgFreq > 0) numEquivF0.Value = (decimal)Math.Round(avgFreq, 2);
+
+                    isNoLoadDataReady = true;
+                    lblNoLoadItemStatus.Text = string.Format("[O] 已自檔案讀取: {0} ({1:HH:mm:ss})", Path.GetFileName(filePath), DateTime.Now);
+                    lblNoLoadItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
+                    WriteHmiLog("EQUIV", string.Format("【等效電路】成功自空載電氣紀錄檔讀取數據: V0={0:F1}V, I0={1:F2}A, P0={2:F1}W, N0={3:F0}rpm ({4})",
+                        avgV, avgI, avgP_W, avgSpd, Path.GetFileName(filePath)));
+
+                    if (showPrompt)
+                    {
+                        MessageBox.Show(string.Format("已成功自空載電氣紀錄檔提取數據：\r\n\r\n• 檔案：{0}\r\n• 空載電壓 V0 = {1:F1} V\r\n• 空載電流 I0 = {2:F2} A\r\n• 空載功率 P0 = {3:F1} W\r\n• 空載轉速 N0 = {4:F0} rpm\r\n• 空載頻率 F0 = {5:F2} Hz",
+                            Path.GetFileName(filePath), avgV, avgI, avgP_W, avgSpd, avgFreq), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    return true;
+                }
+                else
+                {
+                    if (showPrompt)
+                    {
+                        MessageBox.Show("所選之空載檔案內未包含有效電壓 (>10V) 與電流 (>0.05A) 數據，無法解析。\r\n檔案：" + Path.GetFileName(filePath), "載入失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (showPrompt)
+                {
+                    MessageBox.Show("解析空載記錄檔案失敗: " + ex.Message, "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return false;
+            }
+        }
+
+        // 1. 從馬達資料夾自動載入空載紀錄檔 ({mName}_Equiv_NoLoad_Latest.csv 或歷史檔)
         private bool LoadNoLoadDataFromTestTab(bool showPrompt)
         {
             try
             {
                 string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
-                string motorDir = GetMotorDedicatedLogDirectory(mName);
+                var candidateDirs = GetMotorCandidateDirectories(mName);
+                string latestFile = null;
 
-                if (Directory.Exists(motorDir))
+                foreach (string dir in candidateDirs)
                 {
-                    // 優先搜尋新版標準命名 ({mName}_Equiv_NoLoad_Latest.csv 或 *_Equiv_NoLoad_*.csv)，向下相容 NoLoad_Electrical_Rated_*.csv
-                    string latestFile = Path.Combine(motorDir, string.Format("{0}_Equiv_NoLoad_Latest.csv", mName));
-                    if (!File.Exists(latestFile)) latestFile = Path.Combine(motorDir, "NoLoad_Electrical_Rated_Latest.csv");
-                    if (!File.Exists(latestFile))
-                    {
-                        var files = Directory.GetFiles(motorDir, "*_Equiv_NoLoad_*.csv")
-                            .Concat(Directory.GetFiles(motorDir, "NoLoad_Electrical_Rated_*.csv"))
-                            .Where(f => !f.Contains("ABORTED"))
-                            .OrderByDescending(f => File.GetLastWriteTime(f))
-                            .ToList();
-                        if (files.Count > 0) latestFile = files[0];
-                    }
+                    if (!Directory.Exists(dir)) continue;
+                    string target = Path.Combine(dir, string.Format("{0}_Equiv_NoLoad_Latest.csv", mName));
+                    if (File.Exists(target)) { latestFile = target; break; }
+                    target = Path.Combine(dir, "NoLoad_Electrical_Rated_Latest.csv");
+                    if (File.Exists(target)) { latestFile = target; break; }
 
-                    if (File.Exists(latestFile))
-                    {
-                        string[] lines = File.ReadAllLines(latestFile, Encoding.UTF8);
-                        double avgSpd = 0, avgV = 0, avgI = 0, avgP_W = 0, avgPf = 0, avgFreq = 0;
+                    var files = Directory.GetFiles(dir, "*_Equiv_NoLoad_*.csv")
+                        .Concat(Directory.GetFiles(dir, "NoLoad_Electrical_Rated_*.csv"))
+                        .Where(f => !f.Contains("ABORTED"))
+                        .OrderByDescending(f => File.GetLastWriteTime(f))
+                        .ToList();
+                    if (files.Count > 0) { latestFile = files[0]; break; }
+                }
 
-                        foreach (string l in lines)
-                        {
-                            string trimL = l.Trim();
-                            if (!trimL.StartsWith("#")) continue;
-                            if (trimL.StartsWith("# AverageVoltage_V:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
-                            else if (trimL.StartsWith("# AverageCurrent_A:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
-                            else if (trimL.StartsWith("# AveragePower_W:")) double.TryParse(trimL.Substring(17).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP_W);
-                            else if (trimL.StartsWith("# AveragePower_kW:"))
-                            {
-                                double pKw;
-                                if (double.TryParse(trimL.Substring(18).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pKw) && avgP_W <= 0) avgP_W = pKw * 1000.0;
-                            }
-                            else if (trimL.StartsWith("# AveragePowerFactor:")) double.TryParse(trimL.Substring(21).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
-                            else if (trimL.StartsWith("# AverageSpeed_rpm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgSpd);
-                            else if (trimL.StartsWith("# AverageFrequency_Hz:")) double.TryParse(trimL.Substring(22).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgFreq);
-                        }
-
-                        if (avgV > 10.0 && avgI > 0.05)
-                        {
-                            numEquivV0.Value = (decimal)Math.Round(avgV, 1);
-                            numEquivI0.Value = (decimal)Math.Round(avgI, 2);
-                            if (avgP_W > 0) numEquivP0.Value = (decimal)Math.Round(avgP_W, 1);
-                            if (avgPf > 0) numEquivPf0.Value = (decimal)Math.Round(avgPf, 3);
-                            if (avgSpd > 0) numEquivN0.Value = (decimal)Math.Round(avgSpd);
-                            if (avgFreq > 0) numEquivF0.Value = (decimal)Math.Round(avgFreq, 2);
-
-                            isNoLoadDataReady = true;
-                            lblNoLoadItemStatus.Text = string.Format("[O] 已自空載紀錄檔讀取 ({0:HH:mm:ss})", DateTime.Now);
-                            lblNoLoadItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
-                            WriteHmiLog("EQUIV", string.Format("【等效電路】成功自空載電氣紀錄檔讀取數據: V0={0:F1}V, I0={1:F2}A, P0={2:F1}W, N0={3:F0}rpm ({4})",
-                                avgV, avgI, avgP_W, avgSpd, Path.GetFileName(latestFile)));
-
-                            if (showPrompt)
-                            {
-                                MessageBox.Show(string.Format("已成功自空載電氣紀錄檔提取數據：\r\n\r\n• 檔案：{0}\r\n• 空載電壓 V0 = {1:F1} V\r\n• 空載電流 I0 = {2:F2} A\r\n• 空載功率 P0 = {3:F1} W\r\n• 空載轉速 N0 = {4:F0} rpm\r\n• 空載頻率 F0 = {5:F2} Hz",
-                                    Path.GetFileName(latestFile), avgV, avgI, avgP_W, avgSpd, avgFreq), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            }
-                            return true;
-                        }
-                    }
+                if (!string.IsNullOrEmpty(latestFile) && File.Exists(latestFile))
+                {
+                    return ParseAndApplyNoLoadCsv(latestFile, showPrompt);
                 }
 
                 if (showPrompt)
                 {
-                    MessageBox.Show(string.Format("於馬達專屬資料夾中未找到有效空載電氣紀錄檔 (NoLoad_Electrical_Rated_Latest.csv)！\r\n\r\n" +
-                        "請在空載運轉時點擊【[寫入] 30秒空載採樣】按鈕，\r\n" +
-                        "系統將自動連續採集 30 秒數據做去極值平均，填入表格並自動保存檔案供未來隨時載入。", mName), "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    DialogResult dr = MessageBox.Show(string.Format("於待測馬達【{0}】資料夾中未找到有效空載電氣紀錄檔！\r\n\r\n" +
+                        "已搜尋路徑：\r\n{1}\r\n\r\n" +
+                        "是否要手動開啟檔案總管選擇 CSV 紀錄檔載入？",
+                        mName, string.Join("\r\n", candidateDirs.Take(2).ToArray())),
+                        "未找到自動紀錄檔 - 是否手動選擇？", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (dr == DialogResult.Yes)
+                    {
+                        return BrowseAndLoadNoLoadCsv();
+                    }
                 }
                 return false;
             }
@@ -1843,93 +2094,227 @@ namespace DynamometerHMI
             ToggleNoLoadSampling();
         }
 
-        // 2. 從「S1 不補轉差紀錄檔」載入額定點 ({mName}_Equiv_Rated_Latest.csv 或歷史檔)
+        // 手動開啟對話框選擇 S1 額定紀錄檔
+        public bool BrowseAndLoadRatedCsv()
+        {
+            try
+            {
+                string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
+                var candidateDirs = GetMotorCandidateDirectories(mName);
+                string initDir = candidateDirs.FirstOrDefault(d => Directory.Exists(d)) ?? AppDomain.CurrentDomain.BaseDirectory;
+
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Title = string.Format("手動選擇【{0}】S1 額定測試紀錄 CSV 檔", mName);
+                    ofd.Filter = "CSV 檔案 (*.csv)|*.csv|所有檔案 (*.*)|*.*";
+                    ofd.InitialDirectory = initDir;
+                    if (ofd.ShowDialog() == DialogResult.OK)
+                    {
+                        return ParseAndApplyRatedCsv(ofd.FileName, showPrompt: true);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("手動選擇額定檔案失敗: " + ex.Message, "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            return false;
+        }
+
+        // 解析並帶入額定數據
+        public bool ParseAndApplyRatedCsv(string filePath, bool showPrompt)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return false;
+                string[] lines = File.ReadAllLines(filePath, Encoding.UTF8);
+                if (lines.Length == 0) return false;
+
+                double avgSpd = 0, avgTrq = 0, avgV = 0, avgI = 0, avgP = 0, avgPf = 0, slip = 0, avgFreq = 0;
+
+                // 1. 優先自標頭註解提取
+                foreach (string l in lines)
+                {
+                    string trimL = l.Trim();
+                    if (!trimL.StartsWith("#")) continue;
+                    if (trimL.StartsWith("# AverageSpeed_rpm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgSpd);
+                    else if (trimL.StartsWith("# AverageTorque_Nm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgTrq);
+                    else if (trimL.StartsWith("# AverageVoltage_V:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
+                    else if (trimL.StartsWith("# AverageCurrent_A:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
+                    else if (trimL.StartsWith("# AveragePower_kW:")) double.TryParse(trimL.Substring(18).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP);
+                    else if (trimL.StartsWith("# AveragePowerFactor:")) double.TryParse(trimL.Substring(21).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
+                    else if (trimL.StartsWith("# AverageFrequency_Hz:")) double.TryParse(trimL.Substring(22).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgFreq);
+                    else if (trimL.StartsWith("# Slip_pct:")) double.TryParse(trimL.Substring(11).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out slip);
+                }
+
+                // 2. 若無註解標頭，則解析 CSV 欄位計算平均
+                if (avgSpd <= 0 || avgTrq <= 0)
+                {
+                    int headerRow = -1;
+                    Dictionary<string, int> colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string line = lines[i].Trim();
+                        if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+                        string[] parts = line.Split(',');
+                        if (parts.Length >= 3)
+                        {
+                            for (int c = 0; c < parts.Length; c++)
+                            {
+                                string col = parts[c].Trim().ToLowerInvariant();
+                                if (!colMap.ContainsKey(col)) colMap[col] = c;
+                            }
+                            headerRow = i;
+                            break;
+                        }
+                    }
+
+                    if (headerRow >= 0)
+                    {
+                        List<double> listN = new List<double>();
+                        List<double> listT = new List<double>();
+                        List<double> listV = new List<double>();
+                        List<double> listI = new List<double>();
+                        List<double> listP = new List<double>();
+                        List<double> listPf = new List<double>();
+                        List<double> listF = new List<double>();
+                        List<double> listSlip = new List<double>();
+
+                        int colN = FindColumnIndex(colMap, "speed_rpm", "speed", "rpm", "n");
+                        int colT = FindColumnIndex(colMap, "torque_nm", "torque", "trq", "t");
+                        int colV = FindColumnIndex(colMap, "voltage_v", "voltage", "u_rms", "v", "u");
+                        int colI = FindColumnIndex(colMap, "current_a", "current", "i_rms", "i");
+                        int colP = FindColumnIndex(colMap, "power_kw", "power_w", "power", "p_sum", "p");
+                        int colPf = FindColumnIndex(colMap, "powerfactor", "pf", "cosphi");
+                        int colF = FindColumnIndex(colMap, "freq_hz", "frequency", "freq", "hz", "f");
+                        int colSlip = FindColumnIndex(colMap, "slip_pct", "slip", "s");
+
+                        bool pIsW = (colP >= 0 && colMap.Any(kv => kv.Value == colP && kv.Key.Contains("_w") && !kv.Key.Contains("kw")));
+
+                        for (int i = headerRow + 1; i < lines.Length; i++)
+                        {
+                            string line = lines[i].Trim();
+                            if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+                            string[] p = line.Split(',');
+                            double val;
+                            if (colN >= 0 && colN < p.Length && double.TryParse(p[colN].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listN.Add(val);
+                            if (colT >= 0 && colT < p.Length && double.TryParse(p[colT].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listT.Add(val);
+                            if (colV >= 0 && colV < p.Length && double.TryParse(p[colV].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listV.Add(val);
+                            if (colI >= 0 && colI < p.Length && double.TryParse(p[colI].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listI.Add(val);
+                            if (colP >= 0 && colP < p.Length && double.TryParse(p[colP].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listP.Add(pIsW ? val / 1000.0 : val);
+                            if (colPf >= 0 && colPf < p.Length && double.TryParse(p[colPf].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listPf.Add(val);
+                            if (colF >= 0 && colF < p.Length && double.TryParse(p[colF].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listF.Add(val);
+                            if (colSlip >= 0 && colSlip < p.Length && double.TryParse(p[colSlip].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out val) && val > 0) listSlip.Add(val);
+                        }
+
+                        if (listN.Count > 0) avgSpd = CalculateTrimmedMean(listN, 0.1);
+                        if (listT.Count > 0) avgTrq = CalculateTrimmedMean(listT, 0.1);
+                        if (listV.Count > 0) avgV = CalculateTrimmedMean(listV, 0.1);
+                        if (listI.Count > 0) avgI = CalculateTrimmedMean(listI, 0.1);
+                        if (listP.Count > 0) avgP = CalculateTrimmedMean(listP, 0.1);
+                        if (listPf.Count > 0) avgPf = CalculateTrimmedMean(listPf, 0.1);
+                        if (listF.Count > 0) avgFreq = CalculateTrimmedMean(listF, 0.1);
+                        if (listSlip.Count > 0) slip = CalculateTrimmedMean(listSlip, 0.1);
+                    }
+                }
+
+                if (avgSpd > 0 && avgTrq > 0)
+                {
+                    numEquivNn.Value = (decimal)Math.Round(avgSpd);
+                    numEquivTn.Value = (decimal)Math.Round(avgTrq, 2);
+                    if (avgV > 0) numEquivVn.Value = (decimal)Math.Round(avgV, 1);
+                    if (avgI > 0) numEquivIn.Value = (decimal)Math.Round(avgI, 2);
+                    if (avgP > 0) numEquivPn.Value = (decimal)Math.Round(avgP, 3);
+                    if (avgPf > 0) numEquivPfn.Value = (decimal)Math.Round(avgPf, 3);
+
+                    if (slip <= 0.0)
+                    {
+                        int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
+                        int poles = (driveId == 1) ? (kebMotorPoles1 > 0 ? kebMotorPoles1 : 4) : (kebMotorPoles2 > 0 ? kebMotorPoles2 : 4);
+                        double effectiveF = (avgFreq > 1.0) ? avgFreq : (numEquivF0.Value > 1.0m ? (double)numEquivF0.Value : 50.0);
+                        double syncSpd = (120.0 * effectiveF) / poles;
+                        if (syncSpd <= avgSpd)
+                        {
+                            double[] standardSyncSpds = new double[] { 750, 900, 1000, 1200, 1500, 1800, 3000, 3600 };
+                            foreach (double sVal in standardSyncSpds) { if (sVal > avgSpd) { syncSpd = sVal; break; } }
+                        }
+                        slip = (syncSpd > 0 && avgSpd > 0) ? Math.Max(0.0, ((syncSpd - avgSpd) / syncSpd) * 100.0) : 0.0;
+                    }
+                    if (slip > 0) numEquivSlip.Value = (decimal)Math.Round(slip, 2);
+
+                    isRatedDataReady = true;
+                    lblRatedItemStatus.Text = string.Format("[O] 已自檔案讀取: {0} ({1:HH:mm:ss})", Path.GetFileName(filePath), DateTime.Now);
+                    lblRatedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
+                    WriteHmiLog("EQUIV", string.Format("【等效電路】成功自額定紀錄檔提取額定數據: TN={0:F2}Nm, NN={1:F0}rpm (不補轉差), VN={2:F1}V, IN={3:F2}A, sN={4:F2}% ({5})",
+                        avgTrq, avgSpd, avgV, avgI, slip, Path.GetFileName(filePath)));
+
+                    if (showPrompt)
+                    {
+                        MessageBox.Show(string.Format("已成功自額定紀錄檔提取額定數據：\r\n\r\n• 檔案：{0}\r\n• 額定轉矩 TN = {1:F2} Nm\r\n• 額定轉速 NN = {2:F0} rpm\r\n• 額定電壓 VN = {3:F1} V\r\n• 額定電流 IN = {4:F2} A\r\n• 輸入電功率 PN = {5:F3} kW\r\n• 轉差率 sN = {6:F2} %",
+                            Path.GetFileName(filePath), avgTrq, avgSpd, avgV, avgI, avgP, slip), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    return true;
+                }
+                else
+                {
+                    if (showPrompt)
+                    {
+                        MessageBox.Show("所選之額定檔案內未包含有效轉速與轉矩數據，無法解析。\r\n檔案：" + Path.GetFileName(filePath), "載入失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (showPrompt)
+                {
+                    MessageBox.Show("解析額定記錄檔案失敗: " + ex.Message, "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return false;
+            }
+        }
+
+        // 2. 從「S1 不補轉差紀錄檔」自動載入額定點 ({mName}_Equiv_Rated_Latest.csv 或歷史檔)
         private bool LoadRatedDataFromTnTab(bool showPrompt)
         {
             try
             {
                 string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
-                string motorDir = GetMotorDedicatedLogDirectory(mName);
+                var candidateDirs = GetMotorCandidateDirectories(mName);
+                string latestS1File = null;
 
-                if (Directory.Exists(motorDir))
+                foreach (string dir in candidateDirs)
                 {
-                    // 優先搜尋新版標準命名 ({mName}_Equiv_Rated_Latest.csv 或 *_Equiv_Rated_*.csv)，向下相容 S1_Rated_NoSlip_*.csv
-                    string latestS1File = Path.Combine(motorDir, string.Format("{0}_Equiv_Rated_Latest.csv", mName));
-                    if (!File.Exists(latestS1File)) latestS1File = Path.Combine(motorDir, "S1_Rated_NoSlip_Latest.csv");
-                    if (!File.Exists(latestS1File))
-                    {
-                        var files = Directory.GetFiles(motorDir, "*_Equiv_Rated_*.csv")
-                            .Concat(Directory.GetFiles(motorDir, "S1_Rated_NoSlip_*.csv"))
-                            .Where(f => !f.Contains("ABORTED"))
-                            .OrderByDescending(f => File.GetLastWriteTime(f))
-                            .ToList();
-                        if (files.Count > 0) latestS1File = files[0];
-                    }
+                    if (!Directory.Exists(dir)) continue;
+                    string target = Path.Combine(dir, string.Format("{0}_Equiv_Rated_Latest.csv", mName));
+                    if (File.Exists(target)) { latestS1File = target; break; }
+                    target = Path.Combine(dir, "S1_Rated_NoSlip_Latest.csv");
+                    if (File.Exists(target)) { latestS1File = target; break; }
 
-                    if (File.Exists(latestS1File))
-                    {
-                        string[] lines = File.ReadAllLines(latestS1File, Encoding.UTF8);
-                        double avgSpd = 0, avgTrq = 0, avgV = 0, avgI = 0, avgP = 0, avgPf = 0, slip = 0, avgFreq = 0;
+                    var files = Directory.GetFiles(dir, "*_Equiv_Rated_*.csv")
+                        .Concat(Directory.GetFiles(dir, "S1_Rated_NoSlip_*.csv"))
+                        .Where(f => !f.Contains("ABORTED"))
+                        .OrderByDescending(f => File.GetLastWriteTime(f))
+                        .ToList();
+                    if (files.Count > 0) { latestS1File = files[0]; break; }
+                }
 
-                        foreach (string l in lines)
-                        {
-                            string trimL = l.Trim();
-                            if (!trimL.StartsWith("#")) continue;
-                            if (trimL.StartsWith("# AverageSpeed_rpm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgSpd);
-                            else if (trimL.StartsWith("# AverageTorque_Nm:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgTrq);
-                            else if (trimL.StartsWith("# AverageVoltage_V:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
-                            else if (trimL.StartsWith("# AverageCurrent_A:")) double.TryParse(trimL.Substring(19).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
-                            else if (trimL.StartsWith("# AveragePower_kW:")) double.TryParse(trimL.Substring(18).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP);
-                            else if (trimL.StartsWith("# AveragePowerFactor:")) double.TryParse(trimL.Substring(21).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
-                            else if (trimL.StartsWith("# AverageFrequency_Hz:")) double.TryParse(trimL.Substring(22).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgFreq);
-                            else if (trimL.StartsWith("# Slip_pct:")) double.TryParse(trimL.Substring(11).Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out slip);
-                        }
-
-                        if (avgSpd > 0 && avgTrq > 0)
-                        {
-                            numEquivNn.Value = (decimal)Math.Round(avgSpd);
-                            numEquivTn.Value = (decimal)Math.Round(avgTrq, 2);
-                            if (avgV > 0) numEquivVn.Value = (decimal)Math.Round(avgV, 1);
-                            if (avgI > 0) numEquivIn.Value = (decimal)Math.Round(avgI, 2);
-                            if (avgP > 0) numEquivPn.Value = (decimal)Math.Round(avgP, 3);
-                            if (avgPf > 0) numEquivPfn.Value = (decimal)Math.Round(avgPf, 3);
-
-                            if (slip <= 0.0)
-                            {
-                                int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
-                                int poles = (driveId == 1) ? (kebMotorPoles1 > 0 ? kebMotorPoles1 : 4) : (kebMotorPoles2 > 0 ? kebMotorPoles2 : 4);
-                                double effectiveF = (avgFreq > 1.0) ? avgFreq : (numEquivF0.Value > 1.0m ? (double)numEquivF0.Value : 50.0);
-                                double syncSpd = (120.0 * effectiveF) / poles;
-                                if (syncSpd <= avgSpd)
-                                {
-                                    double[] standardSyncSpds = new double[] { 750, 900, 1000, 1200, 1500, 1800, 3000, 3600 };
-                                    foreach (double sVal in standardSyncSpds) { if (sVal > avgSpd) { syncSpd = sVal; break; } }
-                                }
-                                slip = (syncSpd > 0 && avgSpd > 0) ? Math.Max(0.0, ((syncSpd - avgSpd) / syncSpd) * 100.0) : 0.0;
-                            }
-                            if (slip > 0) numEquivSlip.Value = (decimal)Math.Round(slip, 2);
-
-                            isRatedDataReady = true;
-                            lblRatedItemStatus.Text = string.Format("[O] 已自額定(不補轉差)檔讀取 ({0:HH:mm:ss})", DateTime.Now);
-                            lblRatedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
-                            WriteHmiLog("EQUIV", string.Format("【等效電路】成功自額定紀錄檔提取額定數據: TN={0:F2}Nm, NN={1:F0}rpm (不補轉差), VN={2:F1}V, IN={3:F2}A, sN={4:F2}% ({5})",
-                                avgTrq, avgSpd, avgV, avgI, slip, Path.GetFileName(latestS1File)));
-
-                            if (showPrompt)
-                            {
-                                MessageBox.Show(string.Format("已成功自額定紀錄檔提取額定數據：\r\n\r\n• 檔案：{0}\r\n• 額定轉矩 TN = {1:F2} Nm\r\n• 額定轉速 NN = {2:F0} rpm\r\n• 額定電壓 VN = {3:F1} V\r\n• 額定電流 IN = {4:F2} A\r\n• 輸入電功率 PN = {5:F3} kW\r\n• 轉差率 sN = {6:F2} %",
-                                    Path.GetFileName(latestS1File), avgTrq, avgSpd, avgV, avgI, avgP, slip), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            }
-                            return true;
-                        }
-                    }
+                if (!string.IsNullOrEmpty(latestS1File) && File.Exists(latestS1File))
+                {
+                    return ParseAndApplyRatedCsv(latestS1File, showPrompt);
                 }
 
                 if (showPrompt)
                 {
-                    MessageBox.Show(string.Format("於馬達專屬資料夾中未找到額定不補轉差紀錄檔！\r\n\r\n" +
-                        "請在額定加載運轉時點擊【[寫入] 30秒額定採樣】按鈕，\r\n" +
-                        "系統將自動連續採集 30 秒數據做去極值平均，填入表格並自動保存檔案供未來隨時載入。", mName), "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    DialogResult dr = MessageBox.Show(string.Format("於待測馬達【{0}】資料夾中未找到 S1 額定不補轉差紀錄檔！\r\n\r\n" +
+                        "已搜尋路徑：\r\n{1}\r\n\r\n" +
+                        "是否要手動開啟檔案總管選擇 CSV 紀錄檔載入？",
+                        mName, string.Join("\r\n", candidateDirs.Take(2).ToArray())),
+                        "未找到自動紀錄檔 - 是否手動選擇？", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (dr == DialogResult.Yes)
+                    {
+                        return BrowseAndLoadRatedCsv();
+                    }
                 }
                 return false;
             }
@@ -2231,229 +2616,452 @@ namespace DynamometerHMI
             ToggleRatedSampling();
         }
 
-        // 檢查馬達專屬資料夾中是否存在實體空載日誌 (支援新舊命名)
+        // 取得特定馬達可能存放日誌與報表之所有候選目錄 (依優先順序排序)
+        public List<string> GetMotorCandidateDirectories(string mName = null)
+        {
+            List<string> dirs = new List<string>();
+            string name = !string.IsNullOrEmpty(mName) ? mName : (!string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S");
+            name = name.Trim();
+
+            // 1. 專屬日誌目錄 (logs/{mName} 或自定義儲存目錄)
+            try
+            {
+                string primary = GetMotorDedicatedLogDirectory(name);
+                if (!string.IsNullOrEmpty(primary) && !dirs.Contains(primary)) dirs.Add(primary);
+            }
+            catch { }
+
+            // 2. 測試報告整合 (BaseDirectory/測試報告整合/{mName})
+            try
+            {
+                string r1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "測試報告整合", name);
+                if (!dirs.Contains(r1)) dirs.Add(r1);
+            }
+            catch { }
+
+            // 3. 測試報告整合 (當前工作目錄/測試報告整合/{mName})
+            try
+            {
+                string r2 = Path.Combine(Directory.GetCurrentDirectory(), "測試報告整合", name);
+                if (!dirs.Contains(r2)) dirs.Add(r2);
+            }
+            catch { }
+
+            // 4. 上層目錄測試報告整合 (..\\測試報告整合\\{mName})
+            try
+            {
+                string r3 = Path.Combine(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")), "測試報告整合", name);
+                if (!dirs.Contains(r3)) dirs.Add(r3);
+            }
+            catch { }
+
+            // 5. logs/{mName} fallback
+            try
+            {
+                string l1 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", name);
+                if (!dirs.Contains(l1)) dirs.Add(l1);
+            }
+            catch { }
+
+            return dirs;
+        }
+
+        // 自動掃描本機歷史馬達資料夾並填入下拉清單
+        public void PopulateEquivMotorList()
+        {
+            try
+            {
+                if (cmbEquivMotorSelect == null) return;
+                string currentText = cmbEquivMotorSelect.Text;
+                if (string.IsNullOrEmpty(currentText)) currentText = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
+
+                HashSet<string> motorSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                motorSet.Add("SIMW132M-15-08");
+                motorSet.Add("SIMW132N-20-10-12");
+                motorSet.Add("SVM100S");
+                if (!string.IsNullOrEmpty(motorModelName)) motorSet.Add(motorModelName.Trim());
+
+                string[] scanDirs = new string[] {
+                    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs"),
+                    Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "測試報告整合"),
+                    Path.Combine(Directory.GetCurrentDirectory(), "測試報告整合"),
+                    rawDataSaveDirectory
+                };
+
+                string[] ignoreDirs = new string[] { "backups", "core", "simulators", "tools", "screenshots", "ini", "dll", "org", "captures", "release" };
+
+                foreach (string sDir in scanDirs)
+                {
+                    if (string.IsNullOrEmpty(sDir) || !Directory.Exists(sDir)) continue;
+                    try
+                    {
+                        var subDirs = Directory.GetDirectories(sDir);
+                        foreach (string d in subDirs)
+                        {
+                            string fName = Path.GetFileName(d);
+                            if (string.IsNullOrEmpty(fName)) continue;
+                            if (ignoreDirs.Any(ig => string.Equals(ig, fName, StringComparison.OrdinalIgnoreCase))) continue;
+                            motorSet.Add(fName);
+                        }
+                    }
+                    catch { }
+                }
+
+                var sortedList = motorSet.OrderBy(m => m).ToList();
+                cmbEquivMotorSelect.Items.Clear();
+                foreach (var m in sortedList)
+                {
+                    cmbEquivMotorSelect.Items.Add(m);
+                }
+
+                if (cmbEquivMotorSelect.Items.Contains(currentText))
+                {
+                    cmbEquivMotorSelect.SelectedItem = currentText;
+                }
+                else
+                {
+                    cmbEquivMotorSelect.Text = currentText;
+                }
+            }
+            catch { }
+        }
+
+        // 當使用者切換或手動輸入新馬達名稱時觸發
+        private void OnEquivMotorModelSelected(string newModel)
+        {
+            if (string.IsNullOrEmpty(newModel)) return;
+            newModel = newModel.Trim();
+            if (string.Equals(newModel, motorModelName, StringComparison.OrdinalIgnoreCase)) return;
+
+            motorModelName = newModel;
+            cachedEquivMotorName = newModel;
+
+            try { SaveLayoutConfig(); } catch { }
+
+            WriteHmiLog("MOTOR", string.Format("【等效電路】切換待測馬達為：【{0}】，自動重新搜尋並載入該馬達測試數據", newModel));
+
+            // 清空舊快取，自動重新載入新馬達的資料
+            isNoLoadDataReady = false;
+            isRatedDataReady = false;
+            isLockedDataReady = false;
+
+            RefreshEquivMotorStatus();
+        }
+
+        // 檢查馬達候選資料夾中是否存在實體空載日誌 (支援新舊命名與多路徑)
         public bool CheckMotorHasNoLoadLog(string mName)
         {
             try
             {
-                string dir = GetMotorDedicatedLogDirectory(mName);
-                if (!Directory.Exists(dir)) return false;
-                string newLatest = Path.Combine(dir, string.Format("{0}_Equiv_NoLoad_Latest.csv", mName));
-                if (File.Exists(newLatest)) return true;
-                string legacyLatest = Path.Combine(dir, "NoLoad_Electrical_Rated_Latest.csv");
-                if (File.Exists(legacyLatest)) return true;
-                var files = Directory.GetFiles(dir, "*_Equiv_NoLoad_*.csv")
-                    .Concat(Directory.GetFiles(dir, "NoLoad_Electrical_Rated_*.csv"))
-                    .Where(f => !f.Contains("ABORTED"));
-                return files != null && files.Any();
+                var dirs = GetMotorCandidateDirectories(mName);
+                foreach (string dir in dirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    string newLatest = Path.Combine(dir, string.Format("{0}_Equiv_NoLoad_Latest.csv", mName));
+                    if (File.Exists(newLatest)) return true;
+                    string legacyLatest = Path.Combine(dir, "NoLoad_Electrical_Rated_Latest.csv");
+                    if (File.Exists(legacyLatest)) return true;
+                    var files = Directory.GetFiles(dir, "*_Equiv_NoLoad_*.csv")
+                        .Concat(Directory.GetFiles(dir, "NoLoad_Electrical_Rated_*.csv"))
+                        .Where(f => !f.Contains("ABORTED"));
+                    if (files != null && files.Any()) return true;
+                }
+                return false;
             }
             catch { return false; }
         }
 
-        // 檢查馬達專屬資料夾中是否存在實體 S1 額定日誌 (支援新舊命名)
+        // 檢查馬達候選資料夾中是否存在實體 S1 額定日誌 (支援新舊命名與多路徑)
         public bool CheckMotorHasRatedLog(string mName)
         {
             try
             {
-                string dir = GetMotorDedicatedLogDirectory(mName);
-                if (!Directory.Exists(dir)) return false;
-                string newLatest = Path.Combine(dir, string.Format("{0}_Equiv_Rated_Latest.csv", mName));
-                if (File.Exists(newLatest)) return true;
-                string legacyLatest = Path.Combine(dir, "S1_Rated_NoSlip_Latest.csv");
-                if (File.Exists(legacyLatest)) return true;
-                var files = Directory.GetFiles(dir, "*_Equiv_Rated_*.csv")
-                    .Concat(Directory.GetFiles(dir, "S1_Rated_NoSlip_*.csv"))
-                    .Where(f => !f.Contains("ABORTED"));
-                return files != null && files.Any();
+                var dirs = GetMotorCandidateDirectories(mName);
+                foreach (string dir in dirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    string newLatest = Path.Combine(dir, string.Format("{0}_Equiv_Rated_Latest.csv", mName));
+                    if (File.Exists(newLatest)) return true;
+                    string legacyLatest = Path.Combine(dir, "S1_Rated_NoSlip_Latest.csv");
+                    if (File.Exists(legacyLatest)) return true;
+                    var files = Directory.GetFiles(dir, "*_Equiv_Rated_*.csv")
+                        .Concat(Directory.GetFiles(dir, "S1_Rated_NoSlip_*.csv"))
+                        .Where(f => !f.Contains("ABORTED"));
+                    if (files != null && files.Any()) return true;
+                }
+                return false;
             }
             catch { return false; }
         }
 
-        // 檢查馬達專屬資料夾中是否存在實體堵轉紀錄檔 (支援新舊命名)
+        // 檢查馬達候選資料夾中是否存在實體堵轉紀錄檔 (支援新舊命名與多路徑)
         public bool CheckMotorHasLockedLog(string mName)
         {
             try
             {
-                string dir = GetMotorDedicatedLogDirectory(mName);
-                if (!Directory.Exists(dir)) return false;
-                var files = Directory.GetFiles(dir, "*.csv")
-                    .Where(f => {
-                        string name = Path.GetFileName(f);
-                        return (name.IndexOf("Locked", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                               name.IndexOf("EquivCircuit_Test_Log", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                               name.IndexOf("Equiv", StringComparison.OrdinalIgnoreCase) >= 0) &&
-                               !name.Contains("ABORTED");
-                    })
-                    .ToList();
-                return files.Count > 0;
+                var dirs = GetMotorCandidateDirectories(mName);
+                foreach (string dir in dirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    var files = Directory.GetFiles(dir, "*.csv")
+                        .Where(f => {
+                            string name = Path.GetFileName(f);
+                            return (name.IndexOf("Locked", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   name.IndexOf("EquivCircuit_Test_Log", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   name.IndexOf("Equiv", StringComparison.OrdinalIgnoreCase) >= 0) &&
+                                   !name.Contains("ABORTED");
+                        })
+                        .ToList();
+                    if (files.Count > 0) return true;
+                }
+                return false;
             }
             catch { return false; }
         }
 
-        // 3. 從馬達專屬資料夾載入堵轉試驗數據 (EquivCircuit_Test_Log_*.csv 或 LockedRotor_*.csv)
+        // 手動開啟對話框選擇堵轉紀錄檔
+        public bool BrowseAndLoadLockedCsv()
+        {
+            try
+            {
+                string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
+                var candidateDirs = GetMotorCandidateDirectories(mName);
+                string initDir = candidateDirs.FirstOrDefault(d => Directory.Exists(d)) ?? AppDomain.CurrentDomain.BaseDirectory;
+
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Title = string.Format("手動選擇【{0}】堵轉測試紀錄 CSV 檔", mName);
+                    ofd.Filter = "CSV 檔案 (*.csv)|*.csv|所有檔案 (*.*)|*.*";
+                    ofd.InitialDirectory = initDir;
+                    if (ofd.ShowDialog() == DialogResult.OK)
+                    {
+                        return ParseAndApplyLockedCsv(ofd.FileName, showPrompt: true);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("手動選擇堵轉檔案失敗: " + ex.Message, "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            return false;
+        }
+
+        // 解析並帶入堵轉數據
+        public bool ParseAndApplyLockedCsv(string targetFile, bool showPrompt)
+        {
+            try
+            {
+                if (!File.Exists(targetFile)) return false;
+                string[] lines = File.ReadAllLines(targetFile, Encoding.UTF8);
+                if (lines.Length == 0) return false;
+
+                double avgV = 0, avgI = 0, avgP = 0, avgPf = 0;
+                bool fileParsed = false;
+
+                // 情況 1: EquivCircuit_Test_Log_*.csv 含有 Freq_Point_Summary
+                for (int l = lines.Length - 1; l >= 0; l--)
+                {
+                    string line = lines[l].Trim();
+                    if (line.Contains("Freq_Point_Summary"))
+                    {
+                        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(line,
+                            @"Vk=([0-9.]+)\s*V.*?Ik=([0-9.]+)\s*A.*?Pk=([0-9.]+)\s*W.*?PFk=([0-9.]+)");
+                        if (m.Success)
+                        {
+                            double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
+                            double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
+                            double.TryParse(m.Groups[3].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP);
+                            double.TryParse(m.Groups[4].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
+                            if (avgV > 0 && avgI > 0)
+                            {
+                                fileParsed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 情況 2: 如果沒有 Freq_Point_Summary，但是有 Sample_* 採樣筆數或即時電氣列
+                if (!fileParsed)
+                {
+                    List<double[]> samples = new List<double[]>();
+                    int headerIdx = -1;
+                    Dictionary<string, int> colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+                    for (int l = 0; l < lines.Length; l++)
+                    {
+                        string line = lines[l].Trim();
+                        if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
+
+                        if (headerIdx < 0 && (line.Contains("Voltage_Sigma_V") || line.Contains("平均電壓Vk") || line.Contains("Vk") || line.Contains("Voltage_V") || line.Contains("U_rms")))
+                        {
+                            headerIdx = l;
+                            string[] headers = line.Split(',');
+                            for (int c = 0; c < headers.Length; c++)
+                            {
+                                colMap[headers[c].Trim().Trim('\"')] = c;
+                            }
+                            continue;
+                        }
+
+                        if (headerIdx >= 0)
+                        {
+                            string[] parts = line.Split(',');
+                            // 情況 2A: 8 頻率匯出報表 LockedRotor_8Freq_Sweep_*.csv
+                            if (colMap.ContainsKey("平均電壓Vk(V)") && colMap.ContainsKey("平均電流Ik(A)"))
+                            {
+                                try
+                                {
+                                    string status = colMap.ContainsKey("狀態") ? parts[colMap["狀態"]].Trim('\"') : "";
+                                    if (status.Contains("完成") || parts.Length > 10)
+                                    {
+                                        double v = double.Parse(parts[colMap["平均電壓Vk(V)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
+                                        double i = double.Parse(parts[colMap["平均電流Ik(A)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
+                                        double p = colMap.ContainsKey("平均功率Pk(W)") ? double.Parse(parts[colMap["平均功率Pk(W)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
+                                        double pf = colMap.ContainsKey("平均功率因數PFk") ? double.Parse(parts[colMap["平均功率因數PFk"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0.29;
+                                        if (v > 0 && i > 0)
+                                        {
+                                            avgV = v; avgI = i; avgP = p; avgPf = pf;
+                                            fileParsed = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                            // 情況 2B: 原始測試電文 EquivCircuit_Test_Log_*.csv 含有 Sample_* 列
+                            else if (colMap.ContainsKey("Voltage_Sigma_V") && colMap.ContainsKey("Current_Sigma_A"))
+                            {
+                                try
+                                {
+                                    double v = double.Parse(parts[colMap["Voltage_Sigma_V"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
+                                    double i = double.Parse(parts[colMap["Current_Sigma_A"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
+                                    double pKw = colMap.ContainsKey("ElecPower_kW") ? double.Parse(parts[colMap["ElecPower_kW"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
+                                    double pf = colMap.ContainsKey("PF") ? double.Parse(parts[colMap["PF"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0.29;
+                                    double spd = colMap.ContainsKey("Speed_rpm") ? double.Parse(parts[colMap["Speed_rpm"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
+
+                                    if (spd <= 20.0 && v > 0.5 && i > 0.1)
+                                    {
+                                        samples.Add(new double[] { v, i, pKw * 1000.0, pf });
+                                    }
+                                }
+                                catch { }
+                            }
+                            // 情況 2C: 一般電氣欄位
+                            else
+                            {
+                                int cV = FindColumnIndex(colMap, "voltage_sigma_v", "平均電壓vk", "vk", "voltage_v", "voltage", "u_rms");
+                                int cI = FindColumnIndex(colMap, "current_sigma_a", "平均電流ik", "ik", "current_a", "current", "i_rms");
+                                int cP = FindColumnIndex(colMap, "power_sigma_w", "平均功率pk", "pk", "power_w", "power_kw", "power", "p_sum");
+                                int cPf = FindColumnIndex(colMap, "powerfactor_sigma", "平均pf", "pfk", "powerfactor", "pf");
+
+                                if (cV >= 0 && cI >= 0 && cV < parts.Length && cI < parts.Length)
+                                {
+                                    double v, i, pw = 0, pf = 0;
+                                    if (double.TryParse(parts[cV].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v) &&
+                                        double.TryParse(parts[cI].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out i) &&
+                                        v > 0 && i > 0)
+                                    {
+                                        if (cP >= 0 && cP < parts.Length) double.TryParse(parts[cP].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pw);
+                                        if (cPf >= 0 && cPf < parts.Length) double.TryParse(parts[cPf].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out pf);
+                                        samples.Add(new double[] { v, i, pw, pf });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!fileParsed && samples.Count > 0)
+                    {
+                        if (samples.Count >= 10)
+                        {
+                            samples.Sort((a, b) => a[1].CompareTo(b[1]));
+                            int trimCount = Math.Max(1, samples.Count / 6);
+                            int takeCount = samples.Count - (trimCount * 2);
+                            var trimmed = samples.Skip(trimCount).Take(takeCount).ToList();
+                            avgV = trimmed.Average(s => s[0]);
+                            avgI = trimmed.Average(s => s[1]);
+                            avgP = trimmed.Average(s => s[2]);
+                            avgPf = trimmed.Average(s => s[3]);
+                        }
+                        else
+                        {
+                            avgV = samples.Average(s => s[0]);
+                            avgI = samples.Average(s => s[1]);
+                            avgP = samples.Average(s => s[2]);
+                            avgPf = samples.Average(s => s[3]);
+                        }
+                        if (avgV > 0 && avgI > 0) fileParsed = true;
+                    }
+                }
+
+                if (fileParsed && avgV > 0 && avgI > 0)
+                {
+                    numEquivVk.Value = (decimal)Math.Round(avgV, 1);
+                    numEquivIk.Value = (decimal)Math.Round(avgI, 2);
+                    numEquivPk.Value = (decimal)Math.Round(avgP, 1);
+                    numEquivPfk.Value = (decimal)Math.Round(avgPf, 3);
+
+                    isLockedDataReady = true;
+                    lblLockedItemStatus.Text = string.Format("[O] 已自檔案讀取: {0} ({1:HH:mm:ss})", Path.GetFileName(targetFile), DateTime.Now);
+                    lblLockedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
+                    WriteHmiLog("EQUIV", string.Format("【等效電路】成功自馬達檔案提取堵轉數據: Vk={0:F1}V, Ik={1:F2}A, Pk={2:F1}W, PFk={3:F3} ({4})",
+                        avgV, avgI, avgP, avgPf, Path.GetFileName(targetFile)));
+
+                    if (showPrompt)
+                    {
+                        MessageBox.Show(string.Format("已成功自堵轉紀錄檔提取數據：\r\n\r\n• 檔案：{0}\r\n• 堵轉電壓 Vk = {1:F1} V\r\n• 堵轉電流 Ik = {2:F2} A\r\n• 堵轉功率 Pk = {3:F1} W\r\n• 堵轉功率因數 PFk = {4:F3}",
+                            Path.GetFileName(targetFile), avgV, avgI, avgP, avgPf), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    return true;
+                }
+                else
+                {
+                    if (showPrompt)
+                    {
+                        MessageBox.Show("所選之堵轉檔案內未包含有效電壓與電流數據，無法解析。\r\n檔案：" + Path.GetFileName(targetFile), "載入失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (showPrompt)
+                {
+                    MessageBox.Show("解析堵轉記錄檔案失敗: " + ex.Message, "錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return false;
+            }
+        }
+
+        // 3. 從馬達候選資料夾自動載入堵轉試驗數據 (EquivCircuit_Test_Log_*.csv 或 LockedRotor_*.csv)
         private bool LoadLockedDataFromTestTab(bool showPrompt = true)
         {
             try
             {
                 string mName = !string.IsNullOrEmpty(motorModelName) ? motorModelName : "SVM100S";
-                string motorDir = GetMotorDedicatedLogDirectory(mName);
+                var candidateDirs = GetMotorCandidateDirectories(mName);
                 bool loadedFromFile = false;
 
-                if (Directory.Exists(motorDir))
+                foreach (string dir in candidateDirs)
                 {
-                    // 搜尋馬達專屬資料夾下所有堵轉或等效電路日誌
-                    var files = Directory.GetFiles(motorDir, "*.csv")
+                    if (!Directory.Exists(dir)) continue;
+
+                    var files = Directory.GetFiles(dir, "*.csv")
                         .Where(f => {
                             string name = Path.GetFileName(f);
                             return name.IndexOf("Locked", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                   name.IndexOf("EquivCircuit_Test_Log", StringComparison.OrdinalIgnoreCase) >= 0;
+                                   name.IndexOf("EquivCircuit_Test_Log", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   name.IndexOf("Summary", StringComparison.OrdinalIgnoreCase) >= 0;
                         })
                         .OrderByDescending(f => File.GetLastWriteTime(f))
                         .ToList();
 
                     foreach (string targetFile in files)
                     {
-                        string[] lines = File.ReadAllLines(targetFile, Encoding.UTF8);
-                        if (lines.Length == 0) continue;
-
-                        double avgV = 0, avgI = 0, avgP = 0, avgPf = 0;
-                        bool fileParsed = false;
-
-                        // 情況 1: EquivCircuit_Test_Log_*.csv 含有 Freq_Point_Summary
-                        for (int l = lines.Length - 1; l >= 0; l--)
+                        if (ParseAndApplyLockedCsv(targetFile, showPrompt))
                         {
-                            string line = lines[l].Trim();
-                            if (line.Contains("Freq_Point_Summary"))
-                            {
-                                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(line,
-                                    @"Vk=([0-9.]+)\s*V.*?Ik=([0-9.]+)\s*A.*?Pk=([0-9.]+)\s*W.*?PFk=([0-9.]+)");
-                                if (m.Success)
-                                {
-                                    double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgV);
-                                    double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgI);
-                                    double.TryParse(m.Groups[3].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgP);
-                                    double.TryParse(m.Groups[4].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out avgPf);
-                                    if (avgV > 0 && avgI > 0)
-                                    {
-                                        fileParsed = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-
-                        // 情況 2: 如果沒有 Freq_Point_Summary，但是有 Sample_* 採樣筆數或即時電氣列
-                        if (!fileParsed)
-                        {
-                            List<double[]> samples = new List<double[]>();
-                            int headerIdx = -1;
-                            Dictionary<string, int> colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-                            for (int l = 0; l < lines.Length; l++)
-                            {
-                                string line = lines[l].Trim();
-                                if (string.IsNullOrEmpty(line) || line.StartsWith("#")) continue;
-
-                                if (headerIdx < 0 && (line.Contains("Voltage_Sigma_V") || line.Contains("平均電壓Vk") || line.Contains("Vk")))
-                                {
-                                    headerIdx = l;
-                                    string[] headers = line.Split(',');
-                                    for (int c = 0; c < headers.Length; c++)
-                                    {
-                                        colMap[headers[c].Trim().Trim('\"')] = c;
-                                    }
-                                    continue;
-                                }
-
-                                if (headerIdx >= 0)
-                                {
-                                    string[] parts = line.Split(',');
-                                    // 情況 2A: 8 頻率匯出報表 LockedRotor_8Freq_Sweep_*.csv
-                                    if (colMap.ContainsKey("平均電壓Vk(V)") && colMap.ContainsKey("平均電流Ik(A)"))
-                                    {
-                                        try
-                                        {
-                                            string status = colMap.ContainsKey("狀態") ? parts[colMap["狀態"]].Trim('\"') : "";
-                                            if (status.Contains("完成") || parts.Length > 10)
-                                            {
-                                                double v = double.Parse(parts[colMap["平均電壓Vk(V)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
-                                                double i = double.Parse(parts[colMap["平均電流Ik(A)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
-                                                double p = colMap.ContainsKey("平均功率Pk(W)") ? double.Parse(parts[colMap["平均功率Pk(W)"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
-                                                double pf = colMap.ContainsKey("平均功率因數PFk") ? double.Parse(parts[colMap["平均功率因數PFk"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0.29;
-                                                if (v > 0 && i > 0)
-                                                {
-                                                    avgV = v; avgI = i; avgP = p; avgPf = pf;
-                                                    fileParsed = true;
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                        catch { }
-                                    }
-                                    // 情況 2B: 原始測試電文 EquivCircuit_Test_Log_*.csv 含有 Sample_* 列
-                                    else if (colMap.ContainsKey("Voltage_Sigma_V") && colMap.ContainsKey("Current_Sigma_A"))
-                                    {
-                                        try
-                                        {
-                                            double v = double.Parse(parts[colMap["Voltage_Sigma_V"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
-                                            double i = double.Parse(parts[colMap["Current_Sigma_A"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture);
-                                            double pKw = colMap.ContainsKey("ElecPower_kW") ? double.Parse(parts[colMap["ElecPower_kW"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
-                                            double pf = colMap.ContainsKey("PF") ? double.Parse(parts[colMap["PF"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0.29;
-                                            double spd = colMap.ContainsKey("Speed_rpm") ? double.Parse(parts[colMap["Speed_rpm"]].Trim('\"'), System.Globalization.CultureInfo.InvariantCulture) : 0;
-
-                                            if (spd <= 20.0 && v > 0.5 && i > 0.1)
-                                            {
-                                                samples.Add(new double[] { v, i, pKw * 1000.0, pf });
-                                            }
-                                        }
-                                        catch { }
-                                    }
-                                }
-                            }
-
-                            if (!fileParsed && samples.Count > 0)
-                            {
-                                if (samples.Count >= 10)
-                                {
-                                    samples.Sort((a, b) => a[1].CompareTo(b[1]));
-                                    int trimCount = Math.Max(1, samples.Count / 6);
-                                    int takeCount = samples.Count - (trimCount * 2);
-                                    var trimmed = samples.Skip(trimCount).Take(takeCount).ToList();
-                                    avgV = trimmed.Average(s => s[0]);
-                                    avgI = trimmed.Average(s => s[1]);
-                                    avgP = trimmed.Average(s => s[2]);
-                                    avgPf = trimmed.Average(s => s[3]);
-                                }
-                                else
-                                {
-                                    avgV = samples.Average(s => s[0]);
-                                    avgI = samples.Average(s => s[1]);
-                                    avgP = samples.Average(s => s[2]);
-                                    avgPf = samples.Average(s => s[3]);
-                                }
-                                if (avgV > 0 && avgI > 0) fileParsed = true;
-                            }
-                        }
-
-                        if (fileParsed && avgV > 0 && avgI > 0)
-                        {
-                            numEquivVk.Value = (decimal)Math.Round(avgV, 1);
-                            numEquivIk.Value = (decimal)Math.Round(avgI, 2);
-                            numEquivPk.Value = (decimal)Math.Round(avgP, 1);
-                            numEquivPfk.Value = (decimal)Math.Round(avgPf, 3);
-
-                            isLockedDataReady = true;
-                            lblLockedItemStatus.Text = string.Format("[O] 已自檔案讀取: {0} ({1:HH:mm:ss})", Path.GetFileName(targetFile), DateTime.Now);
-                            lblLockedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
-                            WriteHmiLog("EQUIV", string.Format("【等效電路】成功自馬達檔案提取堵轉數據: Vk={0:F1}V, Ik={1:F2}A, Pk={2:F1}W, PFk={3:F3} ({4})",
-                                avgV, avgI, avgP, avgPf, Path.GetFileName(targetFile)));
                             loadedFromFile = true;
-
-                            if (showPrompt)
-                            {
-                                MessageBox.Show(string.Format("已成功自堵轉紀錄檔提取數據：\r\n\r\n• 檔案：{0}\r\n• 堵轉電壓 Vk = {1:F1} V\r\n• 堵轉電流 Ik = {2:F2} A\r\n• 堵轉功率 Pk = {3:F1} W\r\n• 堵轉功率因數 PFk = {4:F3}",
-                                    Path.GetFileName(targetFile), avgV, avgI, avgP, avgPf), "載入成功", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            }
                             return true;
                         }
                     }
@@ -2482,7 +3090,15 @@ namespace DynamometerHMI
 
                     if (showPrompt)
                     {
-                        MessageBox.Show("於馬達資料夾中未找到堵轉紀錄檔 (EquivCircuit_Test_Log 或 LockedRotor)！\r\n請先執行堵轉試驗或直接手動輸入/即時採樣。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        DialogResult dr = MessageBox.Show(string.Format("於待測馬達【{0}】資料夾中未找到堵轉紀錄檔！\r\n\r\n" +
+                            "已搜尋路徑：\r\n{1}\r\n\r\n" +
+                            "是否要手動開啟檔案總管選擇 CSV 紀錄檔載入？",
+                            mName, string.Join("\r\n", candidateDirs.Take(2).ToArray())),
+                            "未找到自動紀錄檔 - 是否手動選擇？", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                        if (dr == DialogResult.Yes)
+                        {
+                            return BrowseAndLoadLockedCsv();
+                        }
                     }
                 }
                 return false;
@@ -4802,30 +5418,35 @@ namespace DynamometerHMI
                 if (!string.IsNullOrEmpty(cachedEquivMotorName) && cachedEquivMotorName != curName) isSame = false;
                 if (!string.IsNullOrEmpty(cachedEquivDrFingerprint) && !string.IsNullOrEmpty(lastKnownB_DrFingerprint) && cachedEquivDrFingerprint != lastKnownB_DrFingerprint) isSame = false;
 
+                if (cmbEquivMotorSelect != null && cmbEquivMotorSelect.Text != curName)
+                {
+                    cmbEquivMotorSelect.Text = curName;
+                }
+
                 if (lblEquivMotorStatus != null)
                 {
                     if (isSame)
                     {
                         if (isNoLoadDataReady && isRatedDataReady)
                         {
-                            lblEquivMotorStatus.Text = string.Format("[連線] 待測馬達: 【{0}】 | B載台 dr: [{1}] | 一致性: [O] 同一馬達記憶中 (1,2項數據已保留)", curName, bDrSummary);
+                            lblEquivMotorStatus.Text = string.Format("B載台 dr: [{0}] | 一致性: [O] 同一馬達記憶中 (1,2項數據已保留)", bDrSummary);
                             lblEquivMotorStatus.ForeColor = Color.FromArgb(15, 23, 42);
                         }
                         else if (!isNoLoadDataReady && !isRatedDataReady && !isLockedDataReady)
                         {
-                            lblEquivMotorStatus.Text = string.Format("[連線] 待測馬達: 【{0}】 | B載台 dr: [{1}] | 一致性: [--] 數據已清空，待採樣 (1.空載 / 2.額定 / 3.堵轉)", curName, bDrSummary);
+                            lblEquivMotorStatus.Text = string.Format("B載台 dr: [{0}] | 一致性: [--] 待採樣 (1.空載 / 2.額定 / 3.堵轉)", bDrSummary);
                             lblEquivMotorStatus.ForeColor = Color.FromArgb(100, 116, 139);
                         }
                         else
                         {
-                            lblEquivMotorStatus.Text = string.Format("[連線] 待測馬達: 【{0}】 | B載台 dr: [{1}] | 一致性: [部分採樣] (空載:{2}, 額定:{3}, 堵轉:{4})",
-                                curName, bDrSummary, (isNoLoadDataReady ? "已完成" : "待採樣"), (isRatedDataReady ? "已完成" : "待採樣"), (isLockedDataReady ? "已完成" : "待採樣"));
+                            lblEquivMotorStatus.Text = string.Format("B載台 dr: [{0}] | 一致性: [部分採樣] (空載:{1}, 額定:{2}, 堵轉:{3})",
+                                bDrSummary, (isNoLoadDataReady ? "已完成" : "待採樣"), (isRatedDataReady ? "已完成" : "待採樣"), (isLockedDataReady ? "已完成" : "待採樣"));
                             lblEquivMotorStatus.ForeColor = Color.FromArgb(30, 64, 175);
                         }
                     }
                     else
                     {
-                        lblEquivMotorStatus.Text = string.Format("[!] 偵測到馬達變更: 【{0}】 (前次: {1}) | B載台 dr: [{2}] | 建議點擊右方清除數據", curName, cachedEquivMotorName, bDrSummary);
+                        lblEquivMotorStatus.Text = string.Format("[!] 偵測到馬達變更: 【{0}】 (前次: {1}) | B載台 dr: [{2}] | 建議點擊清除重測", curName, cachedEquivMotorName, bDrSummary);
                         lblEquivMotorStatus.ForeColor = Color.FromArgb(180, 83, 9);
                     }
                 }
