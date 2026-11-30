@@ -3134,27 +3134,18 @@ namespace DynamometerHMI
 
             WriteHmiLog("EQUIV", "【堵轉試驗停止】" + reason);
 
-            // 1. 強制切斷變頻器輸出 (Sy.50 = 0)
+            // 1. 【第一優先防線】：立即鎖定安全最低電壓 10V (uf.09 = 10)
+            //    防止轉速下降時 (f->0) 感抗歸零引發定子電阻大電流暴衝！
+            int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
+            int com = GetHmiKebComIdx(driveId);
+            int baud = GetHmiKebBaudIdx(driveId);
+            int node = (driveId == 1) ? (int)numHmiKebNode1.Value : (int)numHmiKebNode2.Value;
+            string dName = (driveId == 1) ? "A載台" : "B載台";
+
             try
             {
-                int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
-                int com = GetHmiKebComIdx(driveId);
-                int baud = GetHmiKebBaudIdx(driveId);
-                int node = (driveId == 1) ? (int)numHmiKebNode1.Value : (int)numHmiKebNode2.Value;
-                KebWriteParamWithDll(com, baud, node, 0x0032, 0); // Sy.50 = 0 (停機)
-            }
-            catch { }
-
-            // 2.  清空設定轉速指令 (Sy.52=0, oP.03=0)，防止下次執行直接給予殘留轉速
-            ClearLockedSpeedCmd("停止試驗轉速歸零: " + reason);
-
-            // 3. 【生與死安全防護】停止時鎖定安全低壓 (10V)，絕對嚴禁在機械鎖死時自動恢復 260V 高壓！
-            try
-            {
-                int driveId = (cmbEquivKebDrive != null && cmbEquivKebDrive.SelectedIndex == 1) ? 1 : 2;
-                string dName = (driveId == 1) ? "A載台" : "B載台";
                 KebWriteUf09(driveId, 10);
-                WriteHmiLog("KEB_UF09", string.Format("【安全低壓鎖定】{0} 停止試驗鎖定安全低壓 10V (待拆除治具後請點擊「復歸預設」恢復額定電壓)", dName));
+                WriteHmiLog("KEB_UF09", string.Format("【安全低壓鎖定】{0} ({1}): 停止試驗第一時間鎖定安全低壓 10V", dName, reason));
                 if (lblEquivCurUf09 != null)
                 {
                     lblEquivCurUf09.Text = "uf09: 10 V (低壓鎖定)";
@@ -3162,6 +3153,19 @@ namespace DynamometerHMI
                 }
             }
             catch { }
+
+            // 2. 【多重通道強制切斷輸出激磁 (Sy.50 = 0)】
+            try
+            {
+                KebWriteParamWithDll(com, baud, node, 0x0032, 0); // Sy.50 = 0 (停機 DLL 通道)
+                KebWriteParam32(com, baud, node, 0x0032, 0, dName + " 停止試驗強制停機 Sy.50=0"); // 序列通道
+                SetHmiKebCommand(com, baud, node, 0, dName + " 停止試驗停機");
+                if (driveId == 1) lastSy50Cmd1 = 0; else lastSy50Cmd2 = 0;
+            }
+            catch { }
+
+            // 3. 清空設定轉速指令 (Sy.52=0, oP.03=0)，防止下次執行直接給予殘留轉速
+            ClearLockedSpeedCmd("停止試驗轉速歸零: " + reason);
         }
 
         private void LockedSweepWorker(bool singleFreqMode, int singleFreqIndex)
@@ -3543,39 +3547,77 @@ namespace DynamometerHMI
                     }
                 }
 
-                // 結束處置：立即切斷變頻器輸出 (Sy.50 = 0) 並清空轉速
-                KebWriteParamWithDll(com, baud, node, 0x0032, 0); // Sy.50 = 0
-                ClearLockedSpeedCmd("堵轉試驗完成停機轉速歸零");
+                // 【鐵律級完整斷電停機與防逆流防升流處置 (Failsafe Shutdown Sequence)】
+                // 1. 第一步：【強制立即壓制電壓至 10V (uf.09 = 10)】
+                //    絕對嚴禁在斷電前先將轉速 Sy.52 降為 0！在 cs.00=0 (V/F) 下，若轉速先歸零 (f=0Hz)，
+                //    馬達感抗 Xk=2πfL 瞬間歸零，剩餘電壓將全部灌在微小的定子電阻 Rs 上，導致電流瞬間暴衝！
+                //    因此第一動作必須立刻將 uf.09 降為安全最低 10V！
+                try {
+                    KebWriteUf09(driveId, 10);
+                    WriteHmiLog("KEB_UF09", string.Format("【堵轉完成低壓鎖定】{0} 8頻率完成立即將 uf.09 壓至安全 10V", (driveId == 1 ? "A載台" : "B載台")));
+                } catch { }
 
-                //  堵轉試驗完成，保存並關閉專屬紀錄檔
+                // 2. 第二步：【三重指令強制切斷變頻器激磁與輸出 (Sy.50 = 0)】
+                //    同時透過 DLL 與 DIN 66019 序列通訊下達 Sy.50 = 0，確保 100% 抵達變頻器！
+                try {
+                    KebWriteParamWithDll(com, baud, node, 0x0032, 0); // DLL 通道 Sy.50 = 0
+                    KebWriteParam32(com, baud, node, 0x0032, 0, "堵轉完成切斷激磁 Sy.50=0"); // 序列通道
+                    SetHmiKebCommand(com, baud, node, 0, (driveId == 1 ? "A載台" : "B載台") + " 堵轉完成停機");
+                    if (driveId == 1) lastSy50Cmd1 = 0; else lastSy50Cmd2 = 0;
+                } catch { }
+
+                // 3. 第三步：【安全清零設定轉速 (Sy.52 = 0, oP.03 = 0)】
+                ClearLockedSpeedCmd("堵轉試驗全數完成停機轉速歸零");
+
+                // 4. 第四步：【還原變頻器控制權限 (oP.01 = 7)】
+                if (origOp01.HasValue && origOp01.Value == 7)
+                {
+                    try {
+                        KebWriteParamWithDll(com, baud, node, 0x0301, 7);
+                        KebWriteParam32(com, baud, node, 0x0301, 7, "堵轉完成還原半自動控制 oP.01=7");
+                    } catch { }
+                }
+
+                // 5. 第五步：【標記試驗旗標已停止】
+                isLockedSweepRunning = false;
+                currentLockedTargetFreq = 0.0;
+                isAutoTuningUf09 = false;
+                isLockedRotorActive = false;
+                lockedOverCurrentTicks = 0;
+                lockedSpeedAnomalyTicks = 0;
+
+                // 6. 第六步：保存並關閉專屬紀錄檔
                 StopEquivTestRecording("堵轉試驗成功完成", showPrompt: false);
 
-                // 結束處置
+                // 7. 第七步：更新 UI 狀態
                 this.Invoke((MethodInvoker)delegate {
-                    isLockedSweepRunning = false;
-                    currentLockedTargetFreq = 0.0;
-                    isAutoTuningUf09 = false;
-                    isLockedRotorActive = false;
+                    if (lblEquivCurUf09 != null)
+                    {
+                        lblEquivCurUf09.Text = "uf09: 10 V (安全低壓鎖定)";
+                        lblEquivCurUf09.ForeColor = Color.FromArgb(245, 158, 11);
+                    }
                     btnEquivAutoTuneUf09.Text = "[AI] 單頻測試";
                     btnEquivAutoTuneUf09.BackColor = Color.FromArgb(238, 242, 255);
                     btnEquivSweepAllFreq.Text = "[>>] 全頻掃描";
                     btnEquivSweepAllFreq.BackColor = Color.FromArgb(241, 245, 249);
-                    lblLockedItemStatus.Text = "[O] 堵轉試驗完成 (30筆去極端值平均已記錄)";
+                    lblLockedItemStatus.Text = "[O] 堵轉試驗完成 (30筆去極端值平均已記錄，已安全斷電停機)";
                     lblLockedItemStatus.ForeColor = Color.FromArgb(16, 185, 129);
                 });
 
+                // 8. 第八步：【非同步彈窗 (BeginInvoke) 嚴禁阻塞背景線程】
+                //    使用 BeginInvoke 確保背景線程立刻完成退出並進入 finally，絕不卡死在 MessageBox 上！
                 if (!singleFreqMode)
                 {
-                    this.Invoke((MethodInvoker)delegate {
-                        MessageBox.Show("三相感應馬達 8 個頻率點堵轉試驗全數完成！\r\n\r\n所有頻率均已採樣 30 筆電氣數據並完成去 5 高 5 低平均運算。\r\n即將開啟 8 頻率完整成果紀錄表。",
+                    this.BeginInvoke((MethodInvoker)delegate {
+                        MessageBox.Show("三相感應馬達 8 個頻率點堵轉試驗全數完成！\r\n\r\n所有頻率均已採樣 30 筆電氣數據並完成去 5 高 5 低平均運算。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。\r\n即將開啟 8 頻率完整成果紀錄表。",
                             "全頻掃描完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         ShowLockedSweepResultsDialog();
                     });
                 }
                 else
                 {
-                    this.Invoke((MethodInvoker)delegate {
-                        MessageBox.Show(string.Format("【{0}】堵轉自適應試驗完成！\r\n\r\n已成功採樣 30 筆電氣量並完成去極端值平均運算，數據已填入堵轉卡片。\r\n(測試過程純電氣量已自動記錄於馬達目錄)", lockedSweepItems[singleFreqIndex].FreqName),
+                    this.BeginInvoke((MethodInvoker)delegate {
+                        MessageBox.Show(string.Format("【{0}】堵轉自適應試驗完成！\r\n\r\n已成功採樣 30 筆電氣量並完成去極端值平均運算，數據已填入堵轉卡片。\r\n機台已安全斷電停機 (uf.09 鎖定 10V，Sy.50 斷開)。\r\n(測試過程純電氣量已自動記錄於馬達目錄)", lockedSweepItems[singleFreqIndex].FreqName),
                             "單頻試驗完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     });
                 }
@@ -3593,25 +3635,26 @@ namespace DynamometerHMI
                 currentLockedTargetFreq = 0.0;
                 isAutoTuningUf09 = false;
                 isLockedRotorActive = false;
-                // 1. 強制確保切斷變頻器輸出激磁 (Sy.50 = 0)
-                try { KebWriteParamWithDll(com, baud, node, 0x0032, 0); } catch { }
-                // 2. 轉速指令清零 (Sy.52=0, oP.03=0)
-                ClearLockedSpeedCmd("堵轉測試線程安全結束轉速清零");
-                // 3. 【生與死安全防護】：結束時強制鎖定為安全低壓 10V，絕對嚴禁自動恢復 260V 額定電壓！
+                lockedOverCurrentTicks = 0;
+                lockedSpeedAnomalyTicks = 0;
+                // 1. 【安全低壓鎖定 (uf.09 = 10)】
+                try { KebWriteUf09(driveId, 10); } catch { }
+                // 2. 強制確保切斷變頻器輸出激磁 (Sy.50 = 0)
                 try {
-                    KebWriteUf09(driveId, 10);
-                    if (lblEquivCurUf09 != null)
-                    {
-                        this.Invoke((MethodInvoker)delegate {
-                            lblEquivCurUf09.Text = "uf09: 10 V (低壓鎖定)";
-                            lblEquivCurUf09.ForeColor = Color.FromArgb(245, 158, 11);
-                        });
-                    }
+                    KebWriteParamWithDll(com, baud, node, 0x0032, 0);
+                    KebWriteParam32(com, baud, node, 0x0032, 0, "堵轉finally強制停機");
+                    SetHmiKebCommand(com, baud, node, 0, (driveId == 1 ? "A載台" : "B載台") + " 堵轉finally停機");
+                    if (driveId == 1) lastSy50Cmd1 = 0; else lastSy50Cmd2 = 0;
                 } catch { }
+                // 3. 轉速指令清零 (Sy.52=0, oP.03=0)
+                ClearLockedSpeedCmd("堵轉測試線程安全結束轉速清零");
                 // 4. 若原本為半自動端子控制 (oP.01 == 7)，安全還原變頻器控制來源
                 if (origOp01.HasValue && origOp01.Value == 7)
                 {
-                    try { KebWriteParamWithDll(com, baud, node, 0x0301, 7); } catch { }
+                    try {
+                        KebWriteParamWithDll(com, baud, node, 0x0301, 7);
+                        KebWriteParam32(com, baud, node, 0x0301, 7, "堵轉finally還原半自動控制 oP.01=7");
+                    } catch { }
                 }
                 StopEquivTestRecording("堵轉測試線程安全結束", showPrompt: false);
             }
@@ -4033,17 +4076,20 @@ namespace DynamometerHMI
                 int node = (driveId == 1) ? (int)numHmiKebNode1.Value : (int)numHmiKebNode2.Value;
                 string dName = (driveId == 1) ? "A載台" : "B載台";
 
-                // 1. 立即強制切斷變頻器輸出 (Sy.50 = 0 停機)
-                KebWriteParamWithDll(com, baud, node, 0x0032, 0);
-
-                // 2. 立即清空設定轉速指令 (Sy.52=0, oP.03=0)，防止殘留轉速導致下次啟動直接給速
-                ClearLockedSpeedCmd("保護跳脫轉速歸零");
-
-                // 3. 【生與死核心修復 2】堵轉鎖死狀態下絕對嚴禁恢復 260V 額定高壓！
-                //    馬達軸目前為機械鎖死狀態，若自動恢復 260V 將引發數百安培短路大電流與巨響！
-                //    因此強制鎖定為安全低壓 (10V)，確保變頻器即使激磁亦絕無大電流！
+                // 1. 【生與死核心修復 1】第一時間立即鎖定安全最低電壓 (10V)，防止轉速降至 0 時感抗歸零暴衝！
                 KebWriteUf09(driveId, 10);
-                WriteHmiLog("KEB_UF09", string.Format("【保護安全閉鎖】{0} 跳脫強制鎖定安全低壓 10V (嚴禁自動恢復 260V 高壓)", dName));
+                WriteHmiLog("KEB_UF09", string.Format("【保護安全閉鎖】{0} 跳脫第一時間鎖定安全低壓 10V (嚴禁自動恢復 260V 高壓)", dName));
+
+                // 2. 【生與死核心修復 2】多重通道強制切斷變頻器激磁與輸出 (Sy.50 = 0 停機)
+                try {
+                    KebWriteParamWithDll(com, baud, node, 0x0032, 0); // DLL 通道
+                    KebWriteParam32(com, baud, node, 0x0032, 0, dName + " 保護跳脫切斷激磁 Sy.50=0"); // 序列通道
+                    SetHmiKebCommand(com, baud, node, 0, dName + " 保護跳脫停機");
+                    if (driveId == 1) lastSy50Cmd1 = 0; else lastSy50Cmd2 = 0;
+                } catch { }
+
+                // 3. 立即清空設定轉速指令 (Sy.52=0, oP.03=0)，防止殘留轉速導致下次啟動直接給速
+                ClearLockedSpeedCmd("保護跳脫轉速歸零");
 
                 // 4. 更新 UI 狀態
                 if (lblLockedItemStatus != null)

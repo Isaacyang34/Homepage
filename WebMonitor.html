@@ -1798,12 +1798,13 @@
                     alertBanner.style.borderColor = "rgba(239, 68, 68, 0.6)";
                     alertBanner.style.color = "#fca5a5";
                     alertBanner.innerHTML = `💥 <strong>【現場 HMI 程式崩潰警報】</strong> 原因: ${data.crash_reason || "非預期例外終止"} (${data.last_alert_time || "剛才"})`;
-                } else if (data.last_alert_msg && window._dismissedAlert !== (data.last_alert_time + data.last_alert_msg)) {
+                } else if (data.last_alert_msg && window._dismissedAlert !== ((data.last_alert_time || "") + data.last_alert_msg)) {
                     alertBanner.style.display = "flex";
                     alertBanner.style.background = "rgba(245, 158, 11, 0.2)";
                     alertBanner.style.borderColor = "rgba(245, 158, 11, 0.5)";
                     alertBanner.style.color = "#fcd34d";
-                    alertBanner.innerHTML = `<div style="flex:1;">⚠️ <strong>【最新跳脫警報: ${data.last_alert_cat || "ALERT"}】</strong> ${data.last_alert_msg} (${data.last_alert_time || ""})</div><button onclick="window._dismissedAlert='${(data.last_alert_time || "") + data.last_alert_msg}'; document.getElementById('alertBanner').style.display='none';" style="background:none; border:none; color:#fcd34d; font-size:16px; cursor:pointer; padding:0 8px;" title="關閉警報">✕</button>`;
+                    const timeTag = data.last_alert_time ? ` (${data.last_alert_time})` : "";
+                    alertBanner.innerHTML = `<div style="flex:1;">⚠️ <strong>【最新跳脫警報: ${data.last_alert_cat || "ALERT"}】</strong> ${data.last_alert_msg}${timeTag}</div><button onclick="window._dismissedAlert='${(data.last_alert_time || "") + data.last_alert_msg}'; document.getElementById('alertBanner').style.display='none';" style="background:none; border:none; color:#fcd34d; font-size:16px; cursor:pointer; padding:0 8px;" title="關閉警報">✕</button>`;
                 } else {
                     alertBanner.style.display = "none";
                 }

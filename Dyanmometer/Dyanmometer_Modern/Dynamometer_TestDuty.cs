@@ -578,40 +578,31 @@ namespace DynamometerHMI
             // -------------------------------------------------------------
             // 分頁 2: 【S1 額定連續設定】
             // -------------------------------------------------------------
+            // 分頁 2: 【S1 額定連續設定】
+            // -------------------------------------------------------------
             TableLayoutPanel tlpS1 = new TableLayoutPanel()
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 1,
-                RowCount = 6,
+                RowCount = 5,
                 AutoScroll = true,
                 Padding = new Padding(10),
                 BackColor = Color.FromArgb(248, 250, 252)
             };
             tlpS1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f)); // Row 0: 額定轉速與額定轉矩
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 28f)); // Row 1: 流程說明獨立橫向提示列
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f)); // Row 2: 停機保護勾選列 (熱平衡 + 超溫停機)
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f)); // Row 3: 溫度監控通道選取
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 105f)); // Row 4: AI 熱力學推估建議
-            tlpS1.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // Row 5: 底部彈性空白
+            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 32f));  // Row 0: 流程說明獨立橫向提示列
+            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));  // Row 1: 停機保護勾選列 (熱平衡 + 超溫停機)
+            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));  // Row 2: 溫度監控通道選取
+            tlpS1.RowStyles.Add(new RowStyle(SizeType.Absolute, 105f)); // Row 3: AI 熱力學推估建議
+            tlpS1.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // Row 4: 底部彈性空白
 
-            // Row 0: 額定轉速與額定轉矩橫向並排
-            FlowLayoutPanel flpS1MainParams = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
-            Label lS1Spd = new Label() { Text = "額定轉速(rpm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
-            numS1Speed = CreateNumericUpDown(Point.Empty, 115, 0, 6000, 1500, 0, 1);
-            numS1Speed.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS1Speed.ValueChanged += (s, e) => OnDutySpeedNudge(numS1Speed, numS1Speed.Value);
+            numS1Speed = null;
+            numS1Torque = null;
 
-            Label lS1Trq = new Label() { Text = "額定轉矩(Nm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(18, 7, 4, 0) };
-            numS1Torque = CreateNumericUpDown(Point.Empty, 105, 0, 1000, 15, 1, 0.1m);
-            numS1Torque.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS1Torque.ValueChanged += (s, e) => OnDutyTorqueNudge(numS1Torque, numS1Torque.Value);
-            flpS1MainParams.Controls.AddRange(new Control[] { lS1Spd, numS1Speed, lS1Trq, numS1Torque });
-
-            // Row 1: 流程說明獨立橫向提示列 (取消手動補轉差勾選，改為前10分自然轉差自動記錄等效電路，滿10分自動切換補轉差)
+            // Row 0: 流程說明獨立橫向提示列 (前10分自然轉差自動記錄等效電路，滿10分自動切換補轉差，運轉轉速與轉矩由排程佇列給定)
             Label lblS1ModeHint = new Label()
             {
-                Text = "【標準S1雙階段】前10分自然轉差(採樣自動記錄等效電路) -> 滿10分自動切換補轉差至溫升平衡",
+                Text = "【標準S1雙階段】前10分自然轉差(採樣自動記錄等效電路) -> 滿10分自動切換補轉差至溫升平衡 (轉速與轉矩由排程佇列給定)",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold),
@@ -619,7 +610,7 @@ namespace DynamometerHMI
                 Margin = new Padding(0, 0, 0, 0)
             };
 
-            // Row 2: 停機保護勾選列 (熱平衡 + 線圈超溫停機)
+            // Row 1: 停機保護勾選列 (熱平衡 + 線圈超溫停機)
             FlowLayoutPanel flpS1Checks = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
             chkS1ThermalStop = new CheckBox() { Text = "啟用 30分溫差<1.0℃ 熱平衡自動停機", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Checked = true, Margin = new Padding(0, 4, 0, 0) };
             chkS1ThermalStop.CheckedChanged += (s, e) => {
@@ -642,7 +633,7 @@ namespace DynamometerHMI
             };
             flpS1Checks.Controls.AddRange(new Control[] { chkS1ThermalStop, chkS1CoilOverTemp, lblS1CoilLimitHint });
 
-            // Row 3: 監控通道選取
+            // Row 2: 監控通道選取
             FlowLayoutPanel flpS1Ch = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
             Label lS1Ch = new Label() { Text = "溫度監控通道:", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
             btnS1SelectChannels = new Button() { Text = " 選擇監控通道...", Size = new Size(150, 32), BackColor = Color.FromArgb(241, 245, 249), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold) };
@@ -650,7 +641,7 @@ namespace DynamometerHMI
             lblS1SelectedChHint = new Label() { Text = "(已選 CH1~4，共 4 通道)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(8, 7, 0, 0) };
             flpS1Ch.Controls.AddRange(new Control[] { lS1Ch, btnS1SelectChannels, lblS1SelectedChHint });
 
-            // Row 4: AI 熱力學推估建議 (移除冗餘灰色操作說明，高度縮減至 2/3，保留核心橘色推估)
+            // Row 3: AI 熱力學推估建議 (移除冗餘灰色操作說明，高度縮減至 2/3，保留核心橘色推估)
             TableLayoutPanel tlpS1Desc = new TableLayoutPanel()
             {
                 Dock = DockStyle.Fill,
@@ -677,11 +668,10 @@ namespace DynamometerHMI
 
             tlpS1Desc.Controls.Add(lblS1AiEstimate, 0, 0);
 
-            tlpS1.Controls.Add(flpS1MainParams, 0, 0);
-            tlpS1.Controls.Add(lblS1ModeHint, 0, 1);
-            tlpS1.Controls.Add(flpS1Checks, 0, 2);
-            tlpS1.Controls.Add(flpS1Ch, 0, 3);
-            tlpS1.Controls.Add(tlpS1Desc, 0, 4);
+            tlpS1.Controls.Add(lblS1ModeHint, 0, 0);
+            tlpS1.Controls.Add(flpS1Checks, 0, 1);
+            tlpS1.Controls.Add(flpS1Ch, 0, 2);
+            tlpS1.Controls.Add(tlpS1Desc, 0, 3);
             tabDutyS1.Controls.Add(tlpS1);
 
             // -------------------------------------------------------------
@@ -703,24 +693,17 @@ namespace DynamometerHMI
             tlpS2.RowStyles.Add(new RowStyle(SizeType.Absolute, 105f));
             tlpS2.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            // Row 0: 額定轉速 + 極限轉矩 + 時長(分鐘) 橫向排列！
+            numS2Speed = null;
+            numS2Torque = null;
+
+            // Row 0: 時長(分鐘) 橫向排列 (轉速與極限轉矩由排程佇列各步獨立設定)
             FlowLayoutPanel flpS2MainParams = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
-            Label lS2Spd = new Label() { Text = "額定轉速(rpm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
-            numS2Speed = CreateNumericUpDown(Point.Empty, 105, 0, 6000, 1500, 0, 1);
-            numS2Speed.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS2Speed.ValueChanged += (s, e) => OnDutySpeedNudge(numS2Speed, numS2Speed.Value);
-
-            Label lS2Trq = new Label() { Text = "極限轉矩(Nm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(14, 7, 4, 0) };
-            numS2Torque = CreateNumericUpDown(Point.Empty, 95, 0, 1000, 15, 1, 0.1m);
-            numS2Torque.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS2Torque.ValueChanged += (s, e) => OnDutyTorqueNudge(numS2Torque, numS2Torque.Value);
-
-            Label lS2Dur = new Label() { Text = "時長(分鐘):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(14, 7, 4, 0) };
+            Label lS2Dur = new Label() { Text = "試驗時長(分鐘):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
             numS2DurationMin = CreateNumericUpDown(Point.Empty, 80, 1, 300, 30, 0, 1);
             numS2DurationMin.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
             numS2DurationMin.ValueChanged += (s, e) => UpdateDutyPreflightSummary();
-
-            flpS2MainParams.Controls.AddRange(new Control[] { lS2Spd, numS2Speed, lS2Trq, numS2Torque, lS2Dur, numS2DurationMin });
+            Label lS2Hint = new Label() { Text = "(S2 運轉轉速與極限轉矩由排程佇列各步獨立設定)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(8, 7, 0, 0) };
+            flpS2MainParams.Controls.AddRange(new Control[] { lS2Dur, numS2DurationMin, lS2Hint });
 
             // Row 1: 溫度保護與實測
             FlowLayoutPanel flpS2Protect = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
@@ -843,19 +826,12 @@ namespace DynamometerHMI
             tlpS6.RowStyles.Add(new RowStyle(SizeType.Absolute, 105f));
             tlpS6.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            // Row 0: 運轉轉速 + 加載轉矩 + 最高溫通道 (排在右側同 S2 時長位置！)
+            numS6Speed = null;
+            numS6Torque = null;
+
+            // Row 0: 最高溫監控通道 (S6 運轉轉速與加載轉矩由排程佇列各步設定)
             FlowLayoutPanel flpS6MainParams = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
-            Label lS6Spd = new Label() { Text = "運轉轉速(rpm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
-            numS6Speed = CreateNumericUpDown(Point.Empty, 105, 0, 6000, 1500, 0, 1);
-            numS6Speed.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS6Speed.ValueChanged += (s, e) => OnDutySpeedNudge(numS6Speed, numS6Speed.Value);
-
-            Label lS6Trq = new Label() { Text = "加載轉矩(Nm):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(14, 7, 4, 0) };
-            numS6Torque = CreateNumericUpDown(Point.Empty, 95, 0, 1000, 15, 1, 0.1m);
-            numS6Torque.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS6Torque.ValueChanged += (s, e) => OnDutyTorqueNudge(numS6Torque, numS6Torque.Value);
-
-            Label lS6Ch = new Label() { Text = "最高溫通道:", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(14, 7, 4, 0) };
+            Label lS6Ch = new Label() { Text = "最高溫監控通道:", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
             cmbS6TempCh = new ComboBox() { Width = 95, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Margin = new Padding(0, 5, 0, 0) };
             for (int i = 1; i <= 20; i++) cmbS6TempCh.Items.Add("CH " + i);
             cmbS6TempCh.SelectedIndex = 0;
@@ -863,9 +839,8 @@ namespace DynamometerHMI
                 if (lblDutyTempTrendTitle != null)
                     lblDutyTempTrendTitle.Text = string.Format("當前監控通道: S6 通道 {0} (每10分鐘最高溫熱平衡分析)", cmbS6TempCh.SelectedIndex + 1);
             };
-            lblS6TempChHint = new Label() { Text = "(熱平衡通道)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(4, 7, 0, 0) };
-
-            flpS6MainParams.Controls.AddRange(new Control[] { lS6Spd, numS6Speed, lS6Trq, numS6Torque, lS6Ch, cmbS6TempCh, lblS6TempChHint });
+            lblS6TempChHint = new Label() { Text = "(熱平衡通道 | 運轉轉速與加載轉矩由排程佇列給定)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(4, 7, 0, 0) };
+            flpS6MainParams.Controls.AddRange(new Control[] { lS6Ch, cmbS6TempCh, lblS6TempChHint });
 
             // Row 1: 週期與 ED% 設定
             FlowLayoutPanel flpS6Cyc = new FlowLayoutPanel() { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
@@ -1640,29 +1615,47 @@ namespace DynamometerHMI
                 sb.AppendLine(string.Format("● 實體監控通道：前軸承(FB): {0} | 後軸承(BB): {1} | 線圈(Coil): {2}", fbChStr, bbChStr, coilChStr));
                 sb.AppendLine("--------------------------------------------------------------------------");
 
-                decimal s1Spd = (numS1Speed != null) ? numS1Speed.Value : 1500;
-                decimal s1Trq = (numS1Torque != null) ? numS1Torque.Value : 15.0m;
+                double s1Spd = 1500, s1Trq = (numEquivTn != null && numEquivTn.Value > 0) ? (double)numEquivTn.Value : 15.0;
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S1") { s1Spd = dutyScheduleList[si].Speed; s1Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
                 bool s1Therm = (chkS1ThermalStop != null && chkS1ThermalStop.Checked);
-                sb.AppendLine(string.Format("【S1 額定連續】轉速: {0:F0} rpm | 轉矩: {1:F1} Nm | 前10分自然轉差(自動記錄等效電路) -> 後續自動補轉差 | {2} | 線圈超溫保護: {3}",
+                sb.AppendLine(string.Format("【S1 額定連續】排程參數: {0:F0} rpm | {1:F1} Nm | 前10分自然轉差(自動記錄等效電路) -> 後續自動補轉差 | {2} | 線圈超溫保護: {3}",
                     s1Spd, s1Trq,
                     s1Therm ? "30分溫差<1.0°C 自動停機" : "手動停機",
                     dutyCoilOverTempEnabled ? "已啟用" : "已關閉"));
 
-                decimal s2Spd = (numS2Speed != null) ? numS2Speed.Value : 1500;
-                decimal s2Trq = (numS2Torque != null) ? numS2Torque.Value : 15.0m;
+                double s2Spd = s1Spd, s2Trq = Math.Round(s1Trq * 1.5, 1);
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S2") { s2Spd = dutyScheduleList[si].Speed; s2Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
                 decimal s2Dur = (numS2DurationMin != null) ? numS2DurationMin.Value : 30;
                 bool s2Stop = (chkS2TempStop != null && chkS2TempStop.Checked);
                 decimal s2Thresh = (numS2TempThreshold != null) ? numS2TempThreshold.Value : 80;
                 int s2Sy = (numS2AnchorSy52 != null) ? (int)numS2AnchorSy52.Value : s2AnchorSy52;
                 int s2Cs = (numS2AnchorCs18 != null) ? (int)numS2AnchorCs18.Value : s2AnchorCs18;
                 string s2AnchorStr = (s2Sy > 0 && s2Cs > 0) ? string.Format("定錨已設定 (SY52={0}, CS18={1}‰)", s2Sy, s2Cs) : "未定錨 (自動偵測)";
-                sb.AppendLine(string.Format("【S2 短時過載】轉速: {0:F0} rpm | 轉矩: {1:F1} Nm | 時長: {2:F0} 分鐘 | {3} | {4}",
+                sb.AppendLine(string.Format("【S2 短時過載】排程參數: {0:F0} rpm | {1:F1} Nm | 時長: {2:F0} 分鐘 | {3} | {4}",
                     s2Spd, s2Trq, s2Dur,
                     s2Stop ? string.Format("超溫保護已啟用 ({0})", coilLimitDesc) : "不限溫",
                     s2AnchorStr));
 
-                decimal s6Spd = (numS6Speed != null) ? numS6Speed.Value : 1500;
-                decimal s6Trq = (numS6Torque != null) ? numS6Torque.Value : 15.0m;
+                double s6Spd = s1Spd, s6Trq = s1Trq;
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S6") { s6Spd = dutyScheduleList[si].Speed; s6Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
                 decimal s6Cyc = (numS6CycleMin != null) ? numS6CycleMin.Value : 10;
                 decimal s6EdVal = (numS6Ed != null) ? numS6Ed.Value : 40;
                 decimal s6Loops = (numS6Cycles != null) ? numS6Cycles.Value : 3;
@@ -1672,11 +1665,11 @@ namespace DynamometerHMI
                 int s6LdSpd = (numS6AnchorLoadedSpd != null) ? (int)numS6AnchorLoadedSpd.Value : (int)s6AnchorLoadedSpeed;
                 int s6LdCs = (numS6AnchorLoadedCs18 != null) ? (int)numS6AnchorLoadedCs18.Value : (int)Math.Round(s6AnchorLoadedTorquePct * 10);
                 string s6AnchorStr = (s6NoSpd > 0 && s6LdSpd > 0) ? string.Format("定錨已設定 (空載={0}, 加載={1}, CS18={2}‰)", s6NoSpd, s6LdSpd, s6LdCs) : "未定錨 (自適應探測)";
-                sb.AppendLine(string.Format("【S6 週期負載】轉速: {0:F0} rpm | 轉矩: {1:F1} Nm | 週期: {2:F1}m (T1={3:F1}m, T2={4:F1}m) | ED: {5:F0}% | 循環: {6:F0} 次 | 超溫保護: {7} | {8}",
+                sb.AppendLine(string.Format("【S6 週期負載】排程參數: {0:F0} rpm | {1:F1} Nm | 週期: {2:F1}m (T1={3:F1}m, T2={4:F1}m) | ED: {5:F0}% | 循環: {6:F0} 次 | 超溫保護: {7} | {8}",
                     s6Spd, s6Trq, s6Cyc, t1, t2, s6EdVal, s6Loops, dutyCoilOverTempEnabled ? "已啟用" : "已關閉", s6AnchorStr));
                 sb.AppendLine("--------------------------------------------------------------------------");
 
-                double s1T = (numS1Torque != null) ? (double)numS1Torque.Value : 15.0;
+                double s1T = s1Trq;
                 double p0_W = (numEquivP0 != null && numEquivP0.Value > 0) ? (double)numEquivP0.Value : ((isNoLoadDataReady && actElecPower > 0) ? actElecPower * 1000.0 : 0.0);
                 string p0Note = (p0_W > 0) ? string.Format("{0:F1} W (NOLOAD實測)", p0_W) : "待測量 (預估 120~180 W)";
                 double s2_15 = s1T * 1.79;
@@ -3855,21 +3848,8 @@ namespace DynamometerHMI
             SyncAllDutyControls(fromMiniToMain: isFromMini);
 
             int dutyModeIdxCheck = (cmbDutyMode != null && cmbDutyMode.SelectedIndex >= 0) ? cmbDutyMode.SelectedIndex : 2;
-            if (dutyModeIdxCheck == 0)
-            {
-                if (numS1Speed != null) numDutySpeed.Value = numS1Speed.Value;
-                if (numS1Torque != null) numDutyTorque.Value = numS1Torque.Value;
-            }
-            else if (dutyModeIdxCheck == 1)
-            {
-                if (numS2Speed != null) numDutySpeed.Value = numS2Speed.Value;
-                if (numS2Torque != null) numDutyTorque.Value = numS2Torque.Value;
-            }
-            else if (dutyModeIdxCheck == 2)
-            {
-                if (numS6Speed != null) numDutySpeed.Value = numS6Speed.Value;
-                if (numS6Torque != null) numDutyTorque.Value = numS6Torque.Value;
-            }
+            if (numDutySpeed != null && numDutySpeed.Value <= 0) numDutySpeed.Value = 1500m;
+            if (numDutyTorque != null && numDutyTorque.Value <= 0) numDutyTorque.Value = (numEquivTn != null && numEquivTn.Value > 0) ? numEquivTn.Value : 15.0m;
             SetDutyControlsReadOnly(true);
             if (txtDutyPreflightSummary != null) txtDutyPreflightSummary.Visible = false;
             if (pnlDutyLiveMonitor != null) { pnlDutyLiveMonitor.Visible = true; pnlDutyLiveMonitor.BringToFront(); }
@@ -6966,8 +6946,8 @@ namespace DynamometerHMI
                     var st = dutyScheduleList[i];
                     string durStr = "";
                     if (st.TestType == "S1") durStr = "熱平衡 / 手動";
-                    else if (st.TestType == "S2") durStr = string.Format("{0:F0} 分鐘", st.DurationMin);
-                    else if (st.TestType == "S6") durStr = string.Format("ED{0:F0}% {1}循環", st.S6EdPercent, st.S6Cycles);
+                    else if (st.TestType == "S2") durStr = st.DurationMin.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " 分鐘";
+                    else if (st.TestType == "S6") durStr = "ED" + st.S6EdPercent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "% " + st.S6Cycles.ToString() + "循環";
 
                     string condStr = (st.StartCondition != null && st.StartCondition.Contains("立即")) ? "立即啟動" : "降溫啟動";
                     string tempStr = (condStr == "立即啟動") ? "--" : (st.CustomCoolTemp > 0 ? st.CustomCoolTemp : 25.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
@@ -7038,13 +7018,13 @@ namespace DynamometerHMI
         public void LoadDutyScheduleTemplate(int templateIdx)
         {
             dutyScheduleList.Clear();
-            double s1Spd = (numS1Speed != null) ? (double)numS1Speed.Value : 1500;
-            double s1Trq = (numS1Torque != null) ? (double)numS1Torque.Value : 15.0;
-            double s2Spd = (numS2Speed != null) ? (double)numS2Speed.Value : 1500;
-            double s2Trq = (numS2Torque != null) ? (double)numS2Torque.Value : 15.0;
+            double s1Spd = 1500;
+            double s1Trq = (numEquivTn != null && numEquivTn.Value > 0) ? (double)numEquivTn.Value : 15.0;
+            double s2Spd = s1Spd;
+            double s2Trq = Math.Round(s1Trq * 1.5, 1);
             double s2Dur = (numS2DurationMin != null) ? (double)numS2DurationMin.Value : 30.0;
-            double s6Spd = (numS6Speed != null) ? (double)numS6Speed.Value : 1500;
-            double s6Trq = (numS6Torque != null) ? (double)numS6Torque.Value : 15.0;
+            double s6Spd = s1Spd;
+            double s6Trq = s1Trq;
             double s6EdVal = (numS6Ed != null) ? (double)numS6Ed.Value : 40.0;
             int s6Loops = (numS6Cycles != null) ? (int)numS6Cycles.Value : 3;
             double s6Period = (numS6CycleMin != null) ? (double)numS6CycleMin.Value : 10.0;
@@ -7091,10 +7071,31 @@ namespace DynamometerHMI
         {
             try
             {
-                double s1Trq = (numS1Torque != null) ? (double)numS1Torque.Value : 15.0;
-                double s2Trq = (numS2Torque != null) ? (double)numS2Torque.Value : 15.0;
+                double s1Trq = (numEquivTn != null && numEquivTn.Value > 0) ? (double)numEquivTn.Value : 15.0;
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S1" && dutyScheduleList[si].Torque > 0) { s1Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
+                double s2Trq = Math.Round(s1Trq * 1.5, 1);
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S2" && dutyScheduleList[si].Torque > 0) { s2Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
                 double s2Dur = (numS2DurationMin != null) ? (double)numS2DurationMin.Value : 30.0;
-                double s6Trq = (numS6Torque != null) ? (double)numS6Torque.Value : 15.0;
+                double s6Trq = s1Trq;
+                if (dutyScheduleList != null)
+                {
+                    for (int si = 0; si < dutyScheduleList.Count; si++)
+                    {
+                        if (dutyScheduleList[si].TestType == "S6" && dutyScheduleList[si].Torque > 0) { s6Trq = dutyScheduleList[si].Torque; break; }
+                    }
+                }
                 double s6Ed = (numS6Ed != null) ? (double)numS6Ed.Value : 40.0;
 
                 // NOLOAD 空載損耗 P0 實測提取
@@ -7281,26 +7282,23 @@ namespace DynamometerHMI
                 prgBatchTotal.Value = dutyScheduleCurrentIndex + 1;
             }
 
+            if (numDutySpeed != null) numDutySpeed.Value = (decimal)step.Speed;
+            if (numDutyTorque != null) numDutyTorque.Value = (decimal)step.Torque;
+
             if (step.TestType == "S1")
             {
                 cmbDutyMode.SelectedIndex = 0;
-                if (numS1Speed != null) numS1Speed.Value = (decimal)step.Speed;
-                if (numS1Torque != null) numS1Torque.Value = (decimal)step.Torque;
                 batchDutyStage = 1;
             }
             else if (step.TestType == "S2")
             {
                 cmbDutyMode.SelectedIndex = 1;
-                if (numS2Speed != null) numS2Speed.Value = (decimal)step.Speed;
-                if (numS2Torque != null) numS2Torque.Value = (decimal)step.Torque;
                 if (numS2DurationMin != null && step.DurationMin > 0) numS2DurationMin.Value = (decimal)step.DurationMin;
                 batchDutyStage = 5;
             }
             else if (step.TestType == "S6")
             {
                 cmbDutyMode.SelectedIndex = 2;
-                if (numS6Speed != null) numS6Speed.Value = (decimal)step.Speed;
-                if (numS6Torque != null) numS6Torque.Value = (decimal)step.Torque;
                 if (numS6CycleMin != null && step.S6CycleMin > 0) numS6CycleMin.Value = (decimal)step.S6CycleMin;
                 if (numS6Ed != null && step.S6EdPercent > 0) numS6Ed.Value = (decimal)step.S6EdPercent;
                 if (numS6Cycles != null && step.S6Cycles > 0) numS6Cycles.Value = (decimal)step.S6Cycles;

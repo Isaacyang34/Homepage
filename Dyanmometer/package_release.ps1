@@ -1,5 +1,5 @@
-param(
-    [string]$Version = "2.11.10",
+﻿param(
+    [string]$Version = "2.11.13",
     [switch]$NoPush = $false
 )
 
@@ -28,9 +28,9 @@ foreach ($srcFile in $allSources) {
                 $violations += "$fName (Line $lineNum): Modern .NET 4.5+ API -> $($line.Trim())"
             }
 
-            # Check single-argument string.Format with CultureInfo (MissingMethodException on XP)
-            if ($line -match "string\.Format\s*\([^,]+,[^,]+,[^,)]+\)" -and $line -match "CultureInfo") {
-                $violations += "$fName (Line $lineNum): MissingMethodException trap -> string.Format single-argument overload -> $($line.Trim())"
+            # Check string.Format with CultureInfo without new object[] (MissingMethodException on XP)
+            if ($line -match "string\.Format\s*\([^,]+," -and $line -match "CultureInfo" -and $line -notmatch "new\s+object\[\]") {
+                $violations += "$fName (Line $lineNum): MissingMethodException trap -> string.Format with CultureInfo must use explicit new object[] on XP -> $($line.Trim())"
             }
 
             # Check high-unicode Emoji characters (U+10000+)

@@ -2317,9 +2317,15 @@ namespace DynamometerHMI
                     for (int i = 0; i < dutyScheduleList.Count; i++)
                     {
                         var st = dutyScheduleList[i];
-                        sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "Step_{0}={1}|{2:F0}|{3:F1}|{4:F0}|{5:F0}|{6}|{7:F1}|{8}|{9:F1}",
-                            i, st.TestType, st.Speed, st.Torque, st.DurationMin, st.S6EdPercent, st.S6Cycles, st.S6CycleMin, st.StartCondition ?? "", st.CustomCoolTemp));
+                        sb.AppendLine("Step_" + i + "=" + st.TestType + "|" +
+                            st.Speed.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                            st.Torque.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                            st.DurationMin.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                            st.S6EdPercent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                            st.S6Cycles + "|" +
+                            st.S6CycleMin.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                            (st.StartCondition ?? "") + "|" +
+                            st.CustomCoolTemp.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
                     }
                 }
 

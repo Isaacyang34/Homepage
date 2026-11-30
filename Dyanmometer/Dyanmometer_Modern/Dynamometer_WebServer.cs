@@ -38,7 +38,7 @@ namespace DynamometerHMI
         private bool isCloudUploadRunning = false;
 
         // ── 軟體線上熱更新設定 (Online Auto-Update & In-Place Hot Swap) ──────
-        public const string APP_VERSION = "2.11.10";
+        public const string APP_VERSION = "2.11.13";
         public string cloudUpdateManifestUrl = "https://dynamometer-live-default-rtdb.asia-southeast1.firebasedatabase.app/update/version.json";
         public Button btnOnlineUpdate = null;
         private bool? lastCloudUploadSuccess = null;
@@ -50,6 +50,7 @@ namespace DynamometerHMI
         private Button btnCloudUploadToggle = null;
         private Label lblCloudSyncStatus = null;
         private Label lblWifiStatus = null;
+        private static string lastReportedCrashTag = "";
 
         // ── Wi-Fi 網卡自動偵測與綁定快取 (B對策) ───────────────────────────
         public static string detectedWifiIp = "";
@@ -526,9 +527,14 @@ namespace DynamometerHMI
                                 {
                                     logContent = string.Format("=== [!] 現場主機黑盒子崩潰診斷報告 ({0}) ===\n{1}\n\n=== 即時運行日誌 ({2}) ===\n{3}",
                                         latestCrash.Name, crashText, logName, logContent);
-                                    if (string.IsNullOrEmpty(lastCriticalLog))
+                                    string currentCrashTag = latestCrash.FullName + "_" + latestCrash.LastWriteTime.Ticks;
+                                    if (lastReportedCrashTag != currentCrashTag)
                                     {
+                                        lastReportedCrashTag = currentCrashTag;
                                         lastCriticalLog = string.Format("【檢出崩潰報告 {0}】", latestCrash.Name);
+                                        lastCriticalCategory = "DIAG";
+                                        lastCriticalTime = latestCrash.LastWriteTime.ToString("HH:mm:ss");
+                                        lastCriticalTimestamp = DateTime.Now;
                                     }
                                 }
                             }
