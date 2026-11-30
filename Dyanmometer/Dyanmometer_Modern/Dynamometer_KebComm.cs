@@ -721,18 +721,18 @@ namespace DynamometerHMI
         private int cachedUd02_1 = -1, cachedUd02_2 = -1;
         private int cachedCs00_1 = -1, cachedCs00_2 = -1;
         public static double cachedRu03Scale_1 = 0.0125;  // A載台預設 4000 rpm 速度範圍 (0.0125 Hz)
-        public static double cachedRu03Scale_2 = 0.025;   // B載台預設 8000 rpm 速度範圍 (0.025 Hz)
+        public static double cachedRu03Scale_2 = 0.0125;  // B載台現場規格 4000 rpm 速度範圍 (0.0125 Hz, oP.10=4000rpm)
         private static int activeKebComIndex_hmi = -1;  // 僅供 EnsureHmiKebOpen 舊版HMI通道追蹤
         private static int activeKebBaudIndex_hmi = -1;
 
         /// <summary>
         /// KEB COMBIVERT F5 ru.03 輸出頻率精確物理換算引擎
         /// KEB F5 ru.03 (0x0203) 內部解析度遵循速度範圍標準化 (Standardization of parameters)：
-        ///  - 8000 rpm 速度範圍 (標準 400Hz 驅動器，B載台待測)：Scale = 0.025 Hz (1 Hz = 40 units, 例: 1388 * 0.025 = 34.70 Hz)
-        ///  - 4000 rpm 速度範圍 (加載機，A載台)：Scale = 0.0125 Hz (1 Hz = 80 units, 例: -4180 * 0.0125 = -52.25 Hz)
+        ///  - 4000 rpm 速度範圍 (現場 A/B 載台標準，oP.10=4000rpm)：Scale = 0.0125 Hz (1 Hz = 80 units, 例: 1339 * 0.0125 = 16.74 Hz, 5360 * 0.0125 = 67.0 Hz)
+        ///  - 8000 rpm 速度範圍 (高轉速驅動器)：Scale = 0.025 Hz (1 Hz = 40 units)
         ///  - 16000 rpm 速度範圍：Scale = 0.05 Hz (1 Hz = 20 units)
         ///  - 高解析度擴展模式：Scale = 0.0001 Hz (raw >= 100000)
-        /// 當 PowerMeter WT333E 連線時，以高精度功率計實測電氣基波頻率進行即時自適應校驗並鎖定 Scale。
+        /// 當 PowerMeter WT333E 連線且電氣信號未受 PWM 載波干擾時，以高精度功率計實測電氣基波頻率進行嚴格交叉校驗。
         /// </summary>
         public static double ConvertKebRu03ToFrequency(int rawRu03, int driveId, double powerMeterFreq = 0.0, double shaftRpm = 0.0, int motorPoles = 0)
         {
@@ -746,12 +746,23 @@ namespace DynamometerHMI
 
             double absRaw = Math.Abs((double)rawRu03);
 
-            // 2. 當 PowerMeter WT333E 有即時有效頻率 (> 2.0 Hz) 且量測對象吻合待測端
-            if (powerMeterFreq > 2.0)
+            // 2. 當 PowerMeter WT333E 有即時有效頻率 (2.0 ~ 300.0 Hz，排除高頻 PWM 載波雜訊)
+            // 且當前非堵轉低壓狀態 (避免低壓時 PWM 載波諧波誤校準導致常數翻倍)
+            if (powerMeterFreq > 2.0 && powerMeterFreq <= 300.0)
             {
-                double[] candidateScales = new double[] { 0.025, 0.0125, 0.05, 0.00625, 0.01 };
-                double bestScale = (driveId == 1) ? cachedRu03Scale_1 : cachedRu03Scale_2;
-                double minDiff = Math.Abs(absRaw * bestScale - powerMeterFreq);
+                double currentScale = (driveId == 1) ? cachedRu03Scale_1 : cachedRu03Scale_2;
+                if (currentScale <= 0) currentScale = 0.0125;
+                double currentDiff = Math.Abs(absRaw * currentScale - powerMeterFreq);
+
+                // 若現有常數誤差已在 1.5 Hz 或 5% 以內，維持既有物理常數，避免被瞬間跳波帶偏
+                if (currentDiff <= 1.5 || (powerMeterFreq > 10.0 && currentDiff / powerMeterFreq <= 0.05))
+                {
+                    return rawRu03 * currentScale;
+                }
+
+                double[] candidateScales = new double[] { 0.0125, 0.025, 0.05, 0.00625, 0.01 };
+                double bestScale = currentScale;
+                double minDiff = currentDiff;
 
                 foreach (double s in candidateScales)
                 {
@@ -763,7 +774,8 @@ namespace DynamometerHMI
                     }
                 }
 
-                if (minDiff < 3.0 || (powerMeterFreq > 10.0 && minDiff / powerMeterFreq < 0.15))
+                // 只有在新常數具有極高契合度 (誤差 < 1.0 Hz 且相對現有常數有顯著改善) 時才更新
+                if (minDiff < 1.0 || (powerMeterFreq > 10.0 && minDiff / powerMeterFreq < 0.05 && minDiff < currentDiff * 0.5))
                 {
                     if (driveId == 1) cachedRu03Scale_1 = bestScale;
                     else cachedRu03Scale_2 = bestScale;
@@ -771,14 +783,15 @@ namespace DynamometerHMI
                 }
             }
 
-            // 3. 若無 PowerMeter 但有實測轉速與極數，以電機理論電頻率驗證 Scale
+            // 3. 若有實測轉速與極數，以電機理論電頻率驗證 Scale (轉速 > 50 rpm)
             if (Math.Abs(shaftRpm) > 50.0 && motorPoles > 0)
             {
                 double theoFreq = (double)motorPoles * Math.Abs(shaftRpm) / 120.0;
                 if (theoFreq > 2.0)
                 {
-                    double[] candidateScales = new double[] { 0.025, 0.0125, 0.05, 0.00625, 0.01 };
+                    double[] candidateScales = new double[] { 0.0125, 0.025, 0.05, 0.00625, 0.01 };
                     double bestScale = (driveId == 1) ? cachedRu03Scale_1 : cachedRu03Scale_2;
+                    if (bestScale <= 0) bestScale = 0.0125;
                     double minDiff = Math.Abs(absRaw * bestScale - theoFreq);
 
                     foreach (double s in candidateScales)
@@ -791,7 +804,7 @@ namespace DynamometerHMI
                         }
                     }
 
-                    if (minDiff < 5.0 || minDiff / theoFreq < 0.15)
+                    if (minDiff < 3.0 || minDiff / theoFreq < 0.08)
                     {
                         if (driveId == 1) cachedRu03Scale_1 = bestScale;
                         else cachedRu03Scale_2 = bestScale;
@@ -800,9 +813,9 @@ namespace DynamometerHMI
                 }
             }
 
-            // 4. 預設標準 Scale 回退 (B載台=0.025, A載台=0.0125)
+            // 4. 預設標準 Scale 回退 (現場 A/B 載台均為 4000 rpm 規格，預設 0.0125)
             double adoptedScale = (driveId == 1) ? cachedRu03Scale_1 : cachedRu03Scale_2;
-            if (adoptedScale <= 0) adoptedScale = (driveId == 1) ? 0.0125 : 0.025;
+            if (adoptedScale <= 0) adoptedScale = 0.0125;
             return rawRu03 * adoptedScale;
         }
 

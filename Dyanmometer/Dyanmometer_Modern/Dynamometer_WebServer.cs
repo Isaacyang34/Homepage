@@ -38,7 +38,7 @@ namespace DynamometerHMI
         private bool isCloudUploadRunning = false;
 
         // ── 軟體線上熱更新設定 (Online Auto-Update & In-Place Hot Swap) ──────
-        public const string APP_VERSION = "2.11.16";
+        public const string APP_VERSION = "2.11.17";
         public string cloudUpdateManifestUrl = "https://dynamometer-live-default-rtdb.asia-southeast1.firebasedatabase.app/update/version.json";
         public Button btnOnlineUpdate = null;
         private bool? lastCloudUploadSuccess = null;
@@ -513,8 +513,7 @@ namespace DynamometerHMI
                             foreach (var lf in logFiles)
                             {
                                 if (lf.Name.StartsWith("CRASH_REPORT_", StringComparison.OrdinalIgnoreCase) ||
-                                    lf.Name.Equals("Crash_Last_Exception.log", StringComparison.OrdinalIgnoreCase) ||
-                                    lf.Name.Equals("system_error.log", StringComparison.OrdinalIgnoreCase))
+                                    lf.Name.Equals("Crash_Last_Exception.log", StringComparison.OrdinalIgnoreCase))
                                 {
                                     latestCrash = lf;
                                     break;

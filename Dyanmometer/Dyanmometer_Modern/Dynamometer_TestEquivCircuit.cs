@@ -3376,29 +3376,53 @@ namespace DynamometerHMI
         private double GetAccurateActualFrequency(int driveId, double targetFreq)
         {
             // 1. 優先使用 WT333E 實測電流基波頻率 (馬達電感自然濾波 PWM 載波，最真實反映電機輸入頻率)
-            if (wtFreqI > 2.0f && Math.Abs(wtFreqI - targetFreq) / targetFreq <= 0.20)
+            if (wtFreqI > 2.0f && targetFreq > 0 && Math.Abs(wtFreqI - targetFreq) / targetFreq <= 0.20)
             {
                 return (double)wtFreqI;
             }
 
-            // 2. 次選 WT333E 電壓基波頻率 (若電壓 > 30V 且未受載波雜訊干擾)
-            if (wtFreqU > 2.0f && wtFreqU <= 400.0f && Math.Abs(wtFreqU - targetFreq) / targetFreq <= 0.20)
+            // 2. 次選 WT333E 電壓基波頻率 (電壓需 > 30V 且未受載波雜訊干擾)
+            if (wtFreqU > 2.0f && wtFreqU <= 400.0f && targetFreq > 0 && Math.Abs(wtFreqU - targetFreq) / targetFreq <= 0.20)
             {
                 return (double)wtFreqU;
             }
 
-            // 3. 讀取變頻器實際輸出頻率 (ru.03 / kebFrequency)
+            // 3. 讀取變頻器實際輸出頻率 (以現場 4000 rpm 規格之 0.0125 Hz 硬體解析度直接換算 ru.03 原始值)
+            int rawRu03 = (driveId == 1) ? lastRawRu03_1 : lastRawRu03_2;
+            if (rawRu03 > 0)
+            {
+                double directKebFreq = rawRu03 * 0.0125;
+                if (targetFreq > 0 && Math.Abs(directKebFreq - targetFreq) / targetFreq <= 0.20)
+                {
+                    return directKebFreq;
+                }
+            }
+
             double kebFreq = (driveId == 1) ? kebFrequency1 : kebFrequency2;
             if (kebFreq > 1.0)
             {
+                if (targetFreq > 0 && Math.Abs(kebFreq - targetFreq) / targetFreq <= 0.25)
+                {
+                    return kebFreq;
+                }
+                if (targetFreq > 0 && rawRu03 > 0 && Math.Abs(rawRu03 * 0.0125 - targetFreq) / targetFreq <= 0.20)
+                {
+                    return rawRu03 * 0.0125;
+                }
                 return kebFreq;
             }
 
-            // 4. 若上述偏差偏大，檢查 WT333E 實測值（即使偏差較大，也代表硬體真實輸出頻率）
-            if (wtFreqI > 1.0f && wtFreqI <= 400.0f) return (double)wtFreqI;
-            if (wtFreqU > 1.0f && wtFreqU <= 400.0f && (actVoltageSigma >= 30.0 || wtFreqU < 150.0f)) return (double)wtFreqU;
+            // 4. 若上述偏差偏大，檢查 WT333E 實測值（在合理頻率範圍內）
+            if (wtFreqI > 1.0f && wtFreqI <= 400.0f && targetFreq > 0 && Math.Abs(wtFreqI - targetFreq) / targetFreq <= 0.35) return (double)wtFreqI;
+            if (wtFreqU > 1.0f && wtFreqU <= 400.0f && (actVoltageSigma >= 30.0 || wtFreqU < 150.0f) && targetFreq > 0 && Math.Abs(wtFreqU - targetFreq) / targetFreq <= 0.35) return (double)wtFreqU;
 
-            // 5. 全局 actFrequency
+            // 5. 若 rawRu03 有值，一律以物理常數 0.0125 換算作為最真實電機輸出頻率
+            if (rawRu03 > 0)
+            {
+                return rawRu03 * 0.0125;
+            }
+
+            // 6. 全局 actFrequency
             if (actFrequency > 1.0 && actFrequency <= 400.0) return actFrequency;
 
             return targetFreq;
