@@ -3713,9 +3713,6 @@ namespace DynamometerHMI
             dgv.Columns.Add("FreqName", "試驗頻率項目");
             dgv.Columns.Add("FreqRatio", "頻率比");
             dgv.Columns.Add("TargetFreq", "試驗頻率 (Hz)");
-            dgv.Columns.Add("StartV", "起始電壓 (V)");
-            dgv.Columns.Add("EstV", "估測目標 (V)");
-            dgv.Columns.Add("Uf09", "收斂uf09 (V)");
             dgv.Columns.Add("AvgVk", "平均Vk (V)");
             dgv.Columns.Add("AvgIk", "平均Ik (A)");
             dgv.Columns.Add("AvgPk", "平均Pk (W)");
@@ -3728,9 +3725,6 @@ namespace DynamometerHMI
             dgv.Columns["FreqName"].FillWeight = 110;
             dgv.Columns["FreqRatio"].FillWeight = 55;
             dgv.Columns["TargetFreq"].FillWeight = 75;
-            dgv.Columns["StartV"].FillWeight = 65;
-            dgv.Columns["EstV"].FillWeight = 65;
-            dgv.Columns["Uf09"].FillWeight = 65;
             dgv.Columns["AvgVk"].FillWeight = 65;
             dgv.Columns["AvgIk"].FillWeight = 65;
             dgv.Columns["AvgPk"].FillWeight = 75;
@@ -3746,9 +3740,6 @@ namespace DynamometerHMI
                     it.FreqName,
                     string.Format("{0:F2}x", it.FreqRatio),
                     string.Format("{0:F1}", it.TargetFreq),
-                    it.StartVoltage > 0 ? it.StartVoltage.ToString() : "--",
-                    it.EstimatedVoltage > 0 ? it.EstimatedVoltage.ToString() : "--",
-                    it.ConvergedUf09 > 0 ? it.ConvergedUf09.ToString() : "--",
                     it.IsCompleted ? it.AvgVk.ToString("F1") : "--",
                     it.IsCompleted ? it.AvgIk.ToString("F2") : "--",
                     it.IsCompleted ? it.AvgPk.ToString("F1") : "--",
@@ -3869,18 +3860,15 @@ namespace DynamometerHMI
                     sb.AppendLine(string.Format("# GeneratedTime: {0:yyyy-MM-dd HH:mm:ss}", DateTime.Now));
                     sb.AppendLine("# SamplingNote: 達到額定電流後採樣30筆電氣量 剔除電流最高5筆與最低5筆 取中間20筆算術平均");
                     sb.AppendLine("# ========================================================================================");
-                    sb.AppendLine("項次,試驗頻率項目,頻率比,試驗頻率(Hz),起始電壓(V),估測目標電壓(V),收斂uf09(V),平均電壓Vk(V),平均電流Ik(A),平均功率Pk(W),平均功率因數PFk,實測漏抗Xk_meas(Ω),折算額定漏抗Xk_ref(Ω),換算漏電感Lk(mH),測試時間,狀態");
+                    sb.AppendLine("項次,試驗頻率項目,頻率比,試驗頻率(Hz),平均電壓Vk(V),平均電流Ik(A),平均功率Pk(W),平均功率因數PFk,實測漏抗Xk_meas(Ω),折算額定漏抗Xk_ref(Ω),換算漏電感Lk(mH),測試時間,狀態");
 
                     foreach (var it in lockedSweepItems)
                     {
-                        sb.AppendLine(string.Format("{0},{1},{2:F2}x,{3:F1},{4},{5},{6},{7:F2},{8:F2},{9:F1},{10:F3},{11:F4},{12:F4},{13:F3},{14:yyyy-MM-dd HH:mm:ss},{15}",
+                        sb.AppendLine(string.Format("{0},{1},{2:F2}x,{3:F1},{4:F2},{5:F2},{6:F1},{7:F3},{8:F4},{9:F4},{10:F3},{11:yyyy-MM-dd HH:mm:ss},{12}",
                             it.Index,
                             it.FreqName,
                             it.FreqRatio,
                             it.TargetFreq,
-                            it.StartVoltage,
-                            it.EstimatedVoltage,
-                            it.ConvergedUf09,
                             it.AvgVk,
                             it.AvgIk,
                             it.AvgPk,
