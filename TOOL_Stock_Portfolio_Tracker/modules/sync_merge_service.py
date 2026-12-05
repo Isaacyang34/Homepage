@@ -20,6 +20,7 @@ if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
 import database
+from stock_detector import rectify_stock_name
 
 def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -> Dict[str, Any]:
     """
@@ -32,11 +33,11 @@ def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -
         "differences": List[Dict]
     }
     """
-    local_positions = {p.get("symbol", "").upper(): p for p in local_data.get("positions", []) if p.get("symbol")}
-    cloud_positions = {p.get("symbol", "").upper(): p for p in cloud_data.get("positions", []) if p.get("symbol")}
+    local_positions = {str(p.get("symbol", "")).strip().upper(): p for p in local_data.get("positions", []) if str(p.get("symbol", "")).strip()}
+    cloud_positions = {str(p.get("symbol", "")).strip().upper(): p for p in cloud_data.get("positions", []) if str(p.get("symbol", "")).strip()}
 
-    local_lots = local_data.get("trade_lots", {})
-    cloud_lots = cloud_data.get("trade_lots", {})
+    local_lots = {str(k).strip().upper(): v for k, v in (local_data.get("trade_lots") or {}).items()}
+    cloud_lots = {str(k).strip().upper(): v for k, v in (cloud_data.get("trade_lots") or {}).items()}
 
     all_symbols = set(local_positions.keys()).union(set(cloud_positions.keys()))
 
@@ -52,7 +53,7 @@ def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -
             cp = cloud_positions[sym]
             cloud_only.append({
                 "symbol": sym,
-                "name": cp.get("name", sym),
+                "name": rectify_stock_name(sym, cp.get("name", sym), cp.get("market", "TW")),
                 "market": cp.get("market", "TW"),
                 "shares": float(cp.get("shares", 0)),
                 "cost_price": float(cp.get("cost_price", 0.0)),
@@ -65,7 +66,7 @@ def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -
             lp = local_positions[sym]
             local_only.append({
                 "symbol": sym,
-                "name": lp.get("name", sym),
+                "name": rectify_stock_name(sym, lp.get("name", sym), lp.get("market", "TW")),
                 "market": lp.get("market", "TW"),
                 "shares": float(lp.get("shares", 0)),
                 "cost_price": float(lp.get("cost_price", 0.0)),
@@ -78,16 +79,16 @@ def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -
             # 兩邊皆有，比對持股數、成本均價與買入批次數量
             lp = local_positions[sym]
             cp = cloud_positions[sym]
-            l_shares = float(lp.get("shares", 0))
-            c_shares = float(cp.get("shares", 0))
-            l_cost = float(lp.get("cost_price", 0.0))
-            c_cost = float(cp.get("cost_price", 0.0))
+            l_shares = float(lp.get("shares") or 0.0)
+            c_shares = float(cp.get("shares") or 0.0)
+            l_cost = float(lp.get("cost_price") or 0.0)
+            c_cost = float(cp.get("cost_price") or 0.0)
             l_lot_count = len(local_lots.get(sym, []))
             c_lot_count = len(cloud_lots.get(sym, []))
 
-            # 允許 0.01 誤差
-            shares_diff = abs(l_shares - c_shares) > 0.01
-            cost_diff = abs(l_cost - c_cost) > 0.01
+            # 允許極小誤差防浮點數偏差
+            shares_diff = abs(l_shares - c_shares) > 0.0001
+            cost_diff = abs(l_cost - c_cost) > 0.001
             lots_diff = l_lot_count != c_lot_count
 
             if shares_diff or cost_diff or lots_diff:
@@ -101,7 +102,7 @@ def compare_portfolios(local_data: Dict[str, Any], cloud_data: Dict[str, Any]) -
 
                 differences.append({
                     "symbol": sym,
-                    "name": lp.get("name", cp.get("name", sym)),
+                    "name": rectify_stock_name(sym, lp.get("name", cp.get("name", sym)), lp.get("market", "TW")),
                     "market": lp.get("market", "TW"),
                     "local_shares": l_shares,
                     "cloud_shares": c_shares,
@@ -244,3 +245,4 @@ def restore_cloud_to_local(cloud_data: Dict[str, Any], user_id: int = 1) -> bool
     except Exception as e:
         print(f"[sync_merge_service] 覆蓋還原失敗: {e}")
         return False
+

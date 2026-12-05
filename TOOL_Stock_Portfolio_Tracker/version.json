@@ -1,11 +1,17 @@
 {
-  "version": "V1.2.1.0",
-  "release_date": "2026-11-04",
+  "version": "V1.2.2.0",
+  "release_date": "2026-12-05",
   "download_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/Stock_Portfolio_Tracker.exe",
-  "patch_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_patches/patch_V1.2.1.0.zip",
-  "full_package_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_releases/Stock_Portfolio_Tracker_V1.2.1.0_Portable.zip",
-  "changelog": "【V1.2.1.0 多設備雲端智慧雙向合併與差異決策衝突防護全新發布】\\n\\n1. [背景定時自動同步徹底停用]：\\n   - 徹底移除未經授權之背景定時同步與靜默上傳，全面回歸使用者自主控制。\\n2. [會話異動追蹤與關閉前密碼核實]：\\n   - 僅在當次執行會話有新增、修改或刪除存股時，於軟體關閉前主動彈出確認視窗，輸入雲端主密碼並核實通過後方可同步，防範多台電腦密鑰不一致導致覆蓋。\\n3. [多設備差異比對與決策對話框 (SyncConflictDialog)]：\\n   - 當使用者發起手動同步或關閉同步時，系統自動將雲端現有存檔與本機存股進行精確比對，表格化條列呈現「雲端獨有」、「本機獨有」與「內容差異 (股數/成本/批次)」。\\n   - 提供四大明確決策入口：\\n     * 【智慧雙向合併 (兩端兼得)】：自動聯集合併兩台電腦的新增持股與買入批次重算均價，達成 0 資料遺失，合併後自動加密上傳至雲端。\\n     * 【以本機為主 (覆蓋雲端)】：以本機電腦持股資料強制覆蓋雲端存檔。\\n     * 【以雲端為主 (覆蓋本機)】：以雲端歷史存檔 100% 還原本機 SQLite 資料庫。\\n     * 【取消】：取消同步上傳，維持現狀。\\n4. [開機 100% 離線極速載入]：\\n   - 軟體啟動時不進行任何雲端連線比對，保持極速秒開與 100% 離線可用性。\\n5. [UI 控制項規範符合]：\\n   - 全面落實 WinForms / Tkinter GDI+ 零 Emoji 規範與版面防裁切保證。",
+  "patch_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_patches/patch_V1.2.2.0.zip",
+  "full_package_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_releases/Stock_Portfolio_Tracker_V1.2.2.0_Portable.zip",
+  "changelog": "【V1.2.2.0 量化戰情室全新上線、多電腦同步覆蓋防護與全台股中文名稱校正發布】\n\n1. [全新第 4 主分頁：量化戰情室 (Quant War Room)]：\n   - K 線工作台與雙股對比：支援 K 線型態自動標註、基準 100 歸一化走勢、六維量化雷達圖與指標對照。\n   - 技術面條件選股：內建 KD 黃金交叉、低檔 KD 金叉、站上 MA20、多頭型態掃描。\n   - 策略回測引擎：防未來函數次日開盤撮合、計入台股真實手續費與證交稅、淨值曲線與逐筆明細。\n   - 籌碼與新聞情緒：整合 FinMind 三大法人/融資融券與 Google News RSS 情緒評分，支援 CSV 與單檔離線 HTML 報告匯出。\n2. [多電腦同步覆蓋安全熔斷與設備金鑰自由貼上]：\n   - 解密失敗時立即安全熔斷中止上傳，徹底阻斷未核實覆蓋雲端存檔。\n   - 解除設備金鑰唯讀鎖定並新增一鍵貼上格式化，多台電腦無縫共用同一組 128-bit 金鑰。\n   - 強化比對引擎股票代碼正規化與浮點股數容差判定，確保 100% 觸發衝突決策視窗。\n3. [全台股 2,408 檔中文名稱自動校正]：\n   - 內建 taiwan_stocks_dict.json，啟動與報價時自動治癒 Yahoo 回退之英文股名為官方繁體中文名稱。",
   "recent_versions": [
+    {
+      "version": "V1.2.2.0",
+      "release_date": "2026-12-05",
+      "patch_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_patches/patch_V1.2.2.0.zip",
+      "changelog": "【V1.2.2.0 量化戰情室全新上線、多電腦同步覆蓋防護與全台股中文名稱校正發布】\n\n1. [全新第 4 主分頁：量化戰情室 (Quant War Room)]：\n   - K 線工作台與雙股對比、技術面條件選股、防未來函數策略回測引擎、籌碼與新聞情緒分析與報告匯出。\n2. [多電腦同步覆蓋安全熔斷與設備金鑰自由貼上]：\n   - 解密失敗立即安全熔斷阻斷覆蓋、支援多設備金鑰一鍵貼上與正規化比對。\n3. [全台股 2,408 檔中文名稱自動校正]：\n   - 內建全台股上市/上櫃與 ETF 中文對照表，自動修復英文股名。"
+    },
     {
       "version": "V1.2.1.0",
       "release_date": "2026-11-04",
@@ -17,16 +23,10 @@
       "release_date": "2026-11-03",
       "patch_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_patches/patch_V1.2.0.0.zip",
       "changelog": "【V1.2.0.0 個股基本面深度分析 & 盤後量化五維度排名重大發布】\\n\\n1. [個股基本面深度分析 & 價值河流圖 (Fundamental River Valuation)]：\\n   - 本益比河流圖 (P/E River Band 16x~32x) 歷史五階估值位階與即時收盤價疊加。\\n   - 月營收與年增率 (YoY) 雙軸圖表、獲利能力三率走勢 (毛利率、營益率、淨利率)。\\n   - 杜邦分析拆解卡 (ROE = 純益率 × 資產周轉率 × 權益乘數) 與財務安全性指標 (自由現金流、負債比、流動比)。\\n2. [盤後五維度綜合排名與市場環境層 (Market Regime)]：\\n   - 大盤季線 (MA60)、市場寬度、外資期貨淨留倉、選擇權 Put/Call Ratio 指針。\\n   - 自適應動態調權矩陣（多頭動能籌碼偏重、空頭品質價值偏重）。\\n   - 盤後多維量化排行榜：綜合評分榜、強勢動能榜、獲利三率榜、河流低估榜。\\n3. [點擊個股一鍵導入深度分析]：\\n   - 庫存部位明細與盤後排名表，點擊股票代碼或「🔍 深度分析」操作按鈕一鍵直達個股分析。\\n4. [五層漏斗篩選與 ATR 波動度部位風控]：\\n   - 硬性濾網淘汰賽、五因子百分位評分、ATR 波動度平價建議倉位 (5%~25%) 與可解釋決策理由。"
-    },
-    {
-      "version": "V1.1.4.0",
-      "release_date": "2026-11-02",
-      "patch_url": "https://raw.githubusercontent.com/Isaacyang34/Homepage/gh-pages/TOOL_Stock_Portfolio_Tracker/dist_patches/patch_V1.1.4.0.zip",
-      "changelog": "【V1.1.4.0 融資擔保維持率風控精算與綜合指標/風控排行第 3 主分頁全新發布】\\n\\n1. [個人庫存融資擔保維持率與斷頭追繳風控引擎 (Margin Risk Engine)]：\\n   - 依據台股法規標準（上市成數 60%、上櫃成數 50%）精準計算單檔融資借款金額與自備保證金。\\n   - 即時運算單檔融資維持率、法定 130% 追繳臨界斷頭價、補繳差額試算，並提供綠(安全 >= 160%) / 黃(警戒 130%~160%) / 紅(追繳斷頭 < 130%) 風控等級標籤。\\n   - 自動統計整戶擔保融資維持率、融資總借款、融資擔保品總市值與追繳警報檔數。\\n2. [全新第 3 主分頁：綜合指標與風控排行 (Desktop & Web 雙端原地秒切)]：\\n   - 桌面端與 Web 雲端版同步增設頂部主分頁「[綜合指標與風控排行]」，免彈出獨立視窗即可一鍵切換。\\n   - 具備兩大專屬子切換：\\n     * [子分頁 A] 個人庫存融資維持率風控排行：整戶維持率看板、追繳警報與維持率數據表格。\\n     * [子分頁 B] 全市場 4 大核心財務指標排行：高殖利率、低本益比合理價值、最新營收年增 YoY、高股東權益報酬率 ROE 排行榜。\\n3. [持股新增/編輯支援現股與融資交易類別]：\\n   - 新增與編輯標的時支援單選【現股】與【融資】，並自動帶出法定融資成數。\\n4. [雲端 Web 版多引擎瀏覽器直連即時撮合行情]：\\n   - 支援鉅亨網與 TradingView 雙引擎直連 (0.16s 毫秒級)，電腦關機時手機打開網頁依然即時抓取最新成交價與昨收價，動態重算損益與融資維持率！"
     }
   ],
-  "patch_size": 481327,
-  "patch_sha256": "ca7a9984ea604dcbe0598d7dc407286b0ab855e1acdf830c625e0e573796685f",
-  "release_size": 28862685,
-  "release_sha256": "a5501c3de32ac15a67e798c2a326ac913bb6365e1d4a66a64c79ede88fd3f767"
+  "patch_size": 676777,
+  "patch_sha256": "99f33eacf0c7bbae676019a2d299cfbd3d861dd5ed2514a4c4953047c234d4d2",
+  "release_size": 29058135,
+  "release_sha256": "135a5294621001abb781508acbf8f309a484a422eee9ad886ea89b4a3aec7f56"
 }

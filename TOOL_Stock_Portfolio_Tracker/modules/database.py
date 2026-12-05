@@ -719,6 +719,11 @@ def add_position(symbol: str, name: str, market: str, shares: float, cost_price:
     """新增庫存紀錄至特定使用者，欄位自動加密存入 SQLite"""
     uid = user_id if user_id is not None else get_current_user()["id"]
     sym = symbol.strip().upper()
+    try:
+        from stock_detector import rectify_stock_name
+        name = rectify_stock_name(sym, name, market)
+    except Exception:
+        pass
     
     # 參數容錯防呆：若第 6 個參數傳入備註字串而非折讓數值
     if isinstance(fee_discount, str):
@@ -755,6 +760,11 @@ def update_position(position_id: int, symbol: str, name: str, market: str, share
     """更新庫存紀錄，欄位自動加密"""
     uid = user_id if user_id is not None else get_current_user()["id"]
     sym = symbol.strip().upper()
+    try:
+        from stock_detector import rectify_stock_name
+        name = rectify_stock_name(sym, name, market)
+    except Exception:
+        pass
     enc_sym = encrypt_field_siv(sym, uid)
     enc_name = encrypt_field_siv(name.strip(), uid)
     enc_shares = encrypt_field_gcm(shares, uid)
@@ -772,6 +782,51 @@ def update_position(position_id: int, symbol: str, name: str, market: str, share
             WHERE id = ? AND user_id = ?
         """, (enc_sym, enc_name, market.strip(), enc_shares, enc_cost, fee_discount, is_etf, enc_note, clean_ttype, clean_mrate, position_id, uid))
         conn.commit()
+
+def auto_heal_all_taiwan_positions(user_id: Optional[int] = None) -> List[Dict[str, str]]:
+    """
+    全量自動巡檢與正名修復 (Auto-Healing)：
+    檢查使用者現存所有持股部位，若為台股 (TW/TWO) 且名稱為純英文公司全名、代碼本身或為空，
+    自動對齊官方繁體中文權威辭典 (如 6177 -> '達麗', 6117 -> '迎廣') 並回寫 SQLite 資料庫！
+    """
+    healed = []
+    uid = user_id if user_id is not None else get_current_user().get("id")
+    if not uid:
+        return healed
+    try:
+        from stock_detector import rectify_stock_name, is_english_corporate_name
+    except ImportError:
+        return healed
+
+    try:
+        positions = get_all_positions(uid)
+        for pos in positions:
+            sym = pos.get("symbol", "").strip().upper()
+            cur_name = pos.get("name", "").strip()
+            mkt = pos.get("market", "TW").strip().upper()
+            if mkt in ["TW", "TWO"] or sym.isdigit():
+                # 若名稱是英文全名、等於代碼或為空
+                if not cur_name or cur_name == sym or is_english_corporate_name(cur_name):
+                    official_cn = rectify_stock_name(sym, cur_name, mkt)
+                    if official_cn and official_cn != cur_name and not is_english_corporate_name(official_cn):
+                        update_position(
+                            pos["id"], sym, official_cn, mkt,
+                            pos["shares"], pos["cost_price"],
+                            pos.get("fee_discount", 0.6), pos.get("is_etf", 0),
+                            pos.get("note", ""),
+                            trade_type=pos.get("trade_type", "CASH"),
+                            margin_rate=pos.get("margin_rate", 0.6),
+                            user_id=uid
+                        )
+                        healed.append({
+                            "symbol": sym,
+                            "old_name": cur_name,
+                            "new_name": official_cn
+                        })
+                        print(f"[AutoHeal] 成功修復台股中文名稱: [{sym}] {cur_name} -> {official_cn}")
+    except Exception as e:
+        print(f"[AutoHeal] 巡檢修復失敗: {e}")
+    return healed
 
 def delete_position(position_id: int, user_id: Optional[int] = None):
     """刪除庫存紀錄及其關聯批次"""

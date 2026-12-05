@@ -39,7 +39,10 @@ MODULE_FILES = [
     "unified_ranking_gui.py",
     "stock_fundamental_service.py",
     "fundamental_analyzer_gui.py",
-    "sync_merge_service.py"
+    "sync_merge_service.py",
+    "taiwan_stocks_data.py",
+    "ai_dashboard_service.py",
+    "ai_dashboard_gui.py"
 ]
 
 def check_windowed_stdio_safety(app_dir: str) -> bool:

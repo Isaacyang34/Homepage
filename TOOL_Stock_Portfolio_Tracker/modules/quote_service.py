@@ -13,6 +13,7 @@ import os
 from typing import Dict, List, Any, Optional
 
 from database import get_last_trading_day_quote
+from stock_detector import rectify_stock_name
 
 # 讀取外部端點設定
 def get_api_endpoints() -> Dict[str, str]:
@@ -224,7 +225,7 @@ class QuoteService:
                     h_val = item.get("h", "-")
                     l_val = item.get("l", "-")
                     v_val = item.get("v", "0")
-                    name = item.get("n", sym)
+                    name = rectify_stock_name(sym, item.get("n", sym), "TW")
                     time_str = item.get("t", "")
 
                     prev_close = float(y_val) if (y_val and y_val != "-") else 0.0
@@ -330,7 +331,7 @@ class QuoteService:
                                 open_p = meta.get("regularMarketOpen") or meta.get("regularMarketDayOpen") or curr
                                 quotes[sym.upper()] = {
                                     "symbol": sym.upper(),
-                                    "name": sym,
+                                    "name": rectify_stock_name(sym.upper(), "", "TW"),
                                     "current_price": round(float(curr), 2),
                                     "yesterday_close": round(float(prev), 2),
                                     "open": round(float(open_p), 2),

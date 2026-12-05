@@ -193,6 +193,8 @@ class TestSyncWorkflowAndPermissions(unittest.TestCase):
             dialog.ent_pass.get.return_value = "my_password"
             dialog.ent_url = MagicMock()
             dialog.ent_url.get.return_value = "https://test.firebaseio.com"
+            dialog.ent_sk = MagicMock()
+            dialog.ent_sk.get.return_value = "A8F2-99CD-31E0-74BA"
             dialog.var_remember = MagicMock()
             dialog.var_remember.get.return_value = True
             dialog.var_prompt_sync = MagicMock()
@@ -325,6 +327,101 @@ class TestSyncWorkflowAndPermissions(unittest.TestCase):
             dlg2 = SyncConflictDialog(root, diff_report, {}, {})
             dlg2._on_local_overwrite()
             self.assertEqual(dlg2.choice, "LOCAL_OVERWRITE")
+        finally:
+            root.destroy()
+
+    def test_12_multi_pc_different_shares_detected(self):
+        """驗證：兩台電腦同時有同一檔存股但持股數不同時，差異比對必能精確檢測出差異，嚴禁直接覆蓋"""
+        pc1_cloud_data = {
+            "positions": [
+                {"symbol": "6177", "name": "達麗", "shares": 2000.0, "cost_price": 44.2, "market": "TW"}
+            ],
+            "trade_lots": {}
+        }
+        pc2_local_data = {
+            "positions": [
+                {"symbol": "6177", "name": "達麗", "shares": 1000.0, "cost_price": 44.2, "market": "TW"}
+            ],
+            "trade_lots": {}
+        }
+
+        diff = compare_portfolios(pc2_local_data, pc1_cloud_data)
+        self.assertTrue(diff["has_diff"], "兩台電腦股數不同必須觸發 has_diff=True")
+        self.assertEqual(len(diff["differences"]), 1)
+        self.assertEqual(diff["differences"][0]["symbol"], "6177")
+        self.assertIn("股數", diff["differences"][0]["reason"])
+        self.assertEqual(diff["differences"][0]["local_shares"], 1000.0)
+        self.assertEqual(diff["differences"][0]["cloud_shares"], 2000.0)
+
+    @patch("crypto_sync.fetch_and_decrypt_from_cloud")
+    @patch("crypto_sync.sync_to_cloud")
+    def test_13_upload_halts_on_cloud_decrypt_failure(self, mock_sync, mock_fetch):
+        """驗證：當雲端已有存檔但本地因金鑰/密碼不符解密失敗時，強制終止上傳，嚴禁靜默覆蓋雲端"""
+        import tkinter as tk
+        from main_gui import CloudSyncDialog
+
+        # 模擬雲端已有密文但解密失敗 (金鑰不一致)
+        mock_fetch.return_value = (False, None, "AES-GCM Auth tag failed")
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            dialog = CloudSyncDialog.__new__(CloudSyncDialog)
+            dialog.tk = MagicMock()
+            dialog.curr_user = {"id": 1, "username": "default"}
+            dialog.user_id = 1
+            dialog.username = "isaac"
+            dialog.ent_user = MagicMock()
+            dialog.ent_user.get.return_value = "isaac"
+            dialog.ent_pass = MagicMock()
+            dialog.ent_pass.get.return_value = "mypassword"
+            dialog.ent_url = MagicMock()
+            dialog.ent_url.get.return_value = "https://test.firebaseio.com"
+            dialog.ent_sk = MagicMock()
+            dialog.ent_sk.get.return_value = "A8F2-99CD-31E0-74BA"
+            dialog.var_remember = MagicMock()
+            dialog.var_remember.get.return_value = False
+            dialog.var_prompt_sync = MagicMock()
+            dialog.var_prompt_sync.get.return_value = True
+            dialog.btn_sync = MagicMock()
+            dialog.lbl_status = MagicMock()
+            dialog.after = lambda delay, fn: fn()
+
+            halted_event = threading.Event()
+            def _mock_done(ok, msg):
+                if not ok:
+                    halted_event.set()
+            dialog._on_upload_done = _mock_done
+
+            with patch("tkinter.messagebox.showerror"):
+                dialog.do_upload()
+                halted_event.wait(timeout=3.0)
+
+            # 關鍵斷言：sync_to_cloud 絕對不可以被呼叫！
+            mock_sync.assert_not_called()
+            self.assertTrue(halted_event.is_set(), "解密失敗時必須觸發終止通知")
+        finally:
+            root.destroy()
+
+    def test_14_paste_secret_key_formatting(self):
+        """驗證：貼上金鑰功能可自動格式化與保存 16-hex Secret Key"""
+        import tkinter as tk
+        from main_gui import CloudSyncDialog
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            dialog = CloudSyncDialog.__new__(CloudSyncDialog)
+            dialog.user_id = 1
+            dialog.ent_sk = MagicMock()
+            dialog.clipboard_get = MagicMock(return_value="a8f299cd31e074ba")
+
+            with patch("tkinter.messagebox.showinfo") as mock_info:
+                dialog.paste_secret_key()
+                dialog.ent_sk.delete.assert_called_with(0, tk.END)
+                dialog.ent_sk.insert.assert_called_with(0, "A8F2-99CD-31E0-74BA")
+                saved_key = database.get_user_setting(1, "cloud_secret_key")
+                self.assertEqual(saved_key, "A8F2-99CD-31E0-74BA")
         finally:
             root.destroy()
 

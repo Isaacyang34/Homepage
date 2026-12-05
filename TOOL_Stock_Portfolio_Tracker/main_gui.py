@@ -40,6 +40,7 @@ from market_ranking_gui import MarketRankingDialog
 from login_gui import LoginDialog, UserManageDialog
 from portfolio_etf_gui import PortfolioETFFrame, PortfolioETFStudioDialog
 from unified_ranking_gui import UnifiedRankingFrame
+from ai_dashboard_gui import AIDashboardFrame
 
 def clean_number(val_str: str, default: float = 0.0) -> float:
     """寬容解析數值：自動相容千分位逗號、全形小數點(．/。)、全形逗點與貨幣符號"""
@@ -432,7 +433,7 @@ class PortfolioApp(tk.Tk):
     def _on_app_close(self):
         """主視窗關閉事件：檢查本次會話持股異動並詢問是否輸入密碼同步，檢查是否有待套用的延遲更新"""
         try:
-            u_id = get_setting("cloud_user_id", "").strip()
+            u_id = get_user_setting(self.user_id, "cloud_user_id", "").strip() or get_setting("cloud_user_id", "").strip()
             if getattr(self, "_portfolio_changed_in_session", False) and u_id:
                 ans = messagebox.askyesno(
                     "存股異動 ‧ 雲端同步確認",
@@ -693,6 +694,14 @@ class PortfolioApp(tk.Tk):
         )
         self.btn_tab_ranking.pack(side=tk.LEFT, padx=4)
 
+        self.btn_tab_ai_dashboard = tk.Button(
+            self.main_tab_nav, text="[量化戰情室]",
+            bg="#181822", fg="#9090a0", activebackground="#2a2a3c", activeforeground="#ffffff",
+            relief=tk.FLAT, font=("Microsoft JhengHei UI", 9, "bold"), cursor="hand2",
+            padx=12, pady=3, command=lambda: self.switch_main_tab("ai_dashboard")
+        )
+        self.btn_tab_ai_dashboard.pack(side=tk.LEFT, padx=4)
+
         # 2. 中間庫存清單表格容器 (分頁 1)
         self.mid_frame = ttk.Frame(self, padding=(12, 5, 12, 5))
         self.mid_frame.pack(fill=tk.BOTH, expand=True)
@@ -715,6 +724,15 @@ class PortfolioApp(tk.Tk):
             on_add_position_callback=lambda item: PositionEditDialog(self, "新增持股", pos=item, on_saved=self.refresh_portfolio_data)
         )
         self.unified_ranking_frame.pack(fill=tk.BOTH, expand=True)
+
+        # 2.9 量化戰情室容器 (分頁 4：K線型態/雙股對比/條件選股/策略回測/籌碼與新聞情緒)
+        self.ai_dashboard_container = tk.Frame(self, bg="#181820")
+        self.ai_dashboard_frame = AIDashboardFrame(
+            self.ai_dashboard_container,
+            get_positions_callback=lambda: self.positions,
+            on_add_position_callback=lambda item: PositionEditDialog(self, "新增持股", pos=item, on_saved=self.refresh_portfolio_data)
+        )
+        self.ai_dashboard_frame.pack(fill=tk.BOTH, expand=True)
 
         # 3. 底部功能按鈕與工具列 (無重複按鈕，專注於核心圖表與設定)
         bottom_frame = ttk.Frame(self, padding=(12, 8, 12, 12))
@@ -899,6 +917,11 @@ class PortfolioApp(tk.Tk):
             print(f"[autofit_columns] 自動適應寬度異常: {e}")
 
     def reload_positions(self):
+        try:
+            from database import auto_heal_all_taiwan_positions
+            auto_heal_all_taiwan_positions()
+        except Exception as e:
+            print(f"[MainGUI] auto_heal_all_taiwan_positions: {e}")
         self.positions = get_all_positions()
         if "stock_count" in self.cards:
             self.cards["stock_count"].configure(text=f"{len(self.positions)} 檔")
@@ -1562,11 +1585,12 @@ class PortfolioApp(tk.Tk):
 
 
     def switch_main_tab(self, tab_name: str):
-        """切換主視窗中央視圖分頁 (存股持股明細 vs 自組 ETF 走勢 vs 綜合指標與融資風控排行)"""
+        """切換主視窗中央視圖分頁 (存股持股明細 vs 自組 ETF 走勢 vs 綜合指標與融資風控排行 vs 量化戰情室)"""
         self.current_main_tab = tab_name
-        for container in (getattr(self, "mid_frame", None), 
-                          getattr(self, "portfolio_etf_container", None), 
-                          getattr(self, "unified_ranking_container", None)):
+        for container in (getattr(self, "mid_frame", None),
+                          getattr(self, "portfolio_etf_container", None),
+                          getattr(self, "unified_ranking_container", None),
+                          getattr(self, "ai_dashboard_container", None)):
             if container:
                 try: container.pack_forget()
                 except Exception: pass
@@ -1575,6 +1599,8 @@ class PortfolioApp(tk.Tk):
         self.btn_tab_etf.config(bg="#181822", fg="#9090a0")
         if hasattr(self, "btn_tab_ranking"):
             self.btn_tab_ranking.config(bg="#181822", fg="#9090a0")
+        if hasattr(self, "btn_tab_ai_dashboard"):
+            self.btn_tab_ai_dashboard.config(bg="#181822", fg="#9090a0")
 
         if tab_name == "portfolio":
             self.mid_frame.pack(fill=tk.BOTH, expand=True, before=self.bottom_frame_ref)
@@ -1590,6 +1616,12 @@ class PortfolioApp(tk.Tk):
                 self.btn_tab_ranking.config(bg="#232332", fg="#38bdf8")
             if hasattr(self, "unified_ranking_frame"):
                 self.unified_ranking_frame.refresh_margin_data()
+        elif tab_name == "ai_dashboard":
+            self.ai_dashboard_container.pack(fill=tk.BOTH, expand=True, before=self.bottom_frame_ref)
+            if hasattr(self, "btn_tab_ai_dashboard"):
+                self.btn_tab_ai_dashboard.config(bg="#232332", fg="#38bdf8")
+            if hasattr(self, "ai_dashboard_frame"):
+                self.ai_dashboard_frame.on_tab_activated()
 
     def on_open_portfolio_etf(self):
         """開啟或切換至自組 ETF 淨值走勢與各股多期績效分頁/獨立視窗"""
@@ -2138,7 +2170,11 @@ class PositionEditDialog(tk.Toplevel):
                 return
 
         symbol = meta["symbol"]
-        name = meta["name"] or symbol
+        from stock_detector import rectify_stock_name, is_english_corporate_name
+        candidate_name = meta.get("name") or (self.pos.get("name") if self.pos else "") or symbol
+        if is_english_corporate_name(candidate_name) and self.pos and self.pos.get("name") and not is_english_corporate_name(self.pos.get("name")):
+            candidate_name = self.pos.get("name")
+        name = rectify_stock_name(symbol, candidate_name, meta.get("market", "TW"))
         market = meta["market"]
         is_etf = meta["is_etf"]
 
@@ -3593,10 +3629,19 @@ class CloudCloseSyncDialog(tk.Toplevel):
             self.after(0, _step_compare)
 
             ok_f, cloud_data, msg_f = fetch_and_decrypt_from_cloud(self.user_id, pwd, local_user_id=self.local_user_id)
+            if not ok_f:
+                def _fail_dec():
+                    self.lbl_status.configure(text="解密失敗: {}".format(msg_f), fg="#ef4444")
+                    self.btn_confirm.configure(state=tk.NORMAL)
+                    self.btn_cancel.configure(state=tk.NORMAL)
+                    messagebox.showerror("雲端解密失敗", "雲端已有存檔，但無法成功解密！\n\n為防範多台電腦資料損毀，已中斷同步。\n\n詳細原因: {}".format(msg_f), parent=self)
+                self.after(0, _fail_dec)
+                return
+
             local_data = gather_full_portfolio_data(user_id=self.local_user_id)
             decision = "LOCAL_OVERWRITE"
 
-            if ok_f and cloud_data and isinstance(cloud_data, dict) and cloud_data.get("positions"):
+            if cloud_data and isinstance(cloud_data, dict):
                 diff_report = compare_portfolios(local_data, cloud_data)
                 if diff_report.get("has_diff"):
                     dialog_done = threading.Event()
@@ -3765,11 +3810,13 @@ class CloudSyncDialog(tk.Toplevel):
         btn_copy_sk = tk.Button(sk_frame, text="[複製] 複製金鑰", bg="#3a3a46", fg="#ffffff", font=("Microsoft JhengHei UI", 8), relief="flat", command=self.copy_secret_key)
         btn_copy_sk.pack(side=tk.RIGHT)
 
-        self.ent_sk = tk.Entry(form, bg="#1a1a22", fg="#00f090", font=("Consolas", 10, "bold"), relief="flat")
+        btn_paste_sk = tk.Button(sk_frame, text="[貼上] 貼上金鑰", bg="#3a3a46", fg="#ffffff", font=("Microsoft JhengHei UI", 8), relief="flat", command=self.paste_secret_key)
+        btn_paste_sk.pack(side=tk.RIGHT, padx=(0, 6))
+
+        self.ent_sk = tk.Entry(form, bg="#1a1a22", fg="#00f090", font=("Consolas", 10, "bold"), relief="flat", insertbackground="#00f090")
         self.ent_sk.insert(0, self.secret_key)
-        self.ent_sk.configure(state="readonly")
         self.ent_sk.pack(fill=tk.X, ipady=3)
-        tk.Label(form, text="[i] 手機/平板登入網頁時需填入此金鑰。就像 1Password，無此金鑰即使猜中密碼也無法解密", bg="#202028", fg="#8e95a5", font=("Microsoft JhengHei UI", 8)).pack(anchor="w", pady=(2, 0))
+        tk.Label(form, text="[i] 多台電腦或手機需使用完全相同的金鑰。第二台電腦請點擊「貼上金鑰」填入首台金鑰", bg="#202028", fg="#8e95a5", font=("Microsoft JhengHei UI", 8)).pack(anchor="w", pady=(2, 0))
 
         # Firebase RTDB 設定區塊
         fb_frame = tk.Frame(form, bg="#202028")
@@ -3811,6 +3858,23 @@ class CloudSyncDialog(tk.Toplevel):
         self.clipboard_clear()
         self.clipboard_append(self.secret_key)
         messagebox.showinfo("已複製", "雙因子金鑰 (Secret Key) 已複製到剪貼簿！\n\n可傳給自己的手機 LINE 或備忘錄，在手機網頁登入時填入一次即可。", parent=self)
+
+    def paste_secret_key(self):
+        try:
+            clip_val = self.clipboard_get().strip().upper()
+        except Exception:
+            messagebox.showwarning("提示", "剪貼簿中無文字內容！", parent=self)
+            return
+        clean_hex = clip_val.replace("-", "").replace(" ", "").replace(":", "")
+        if len(clean_hex) != 16 or not all(c in "0123456789ABCDEF" for c in clean_hex):
+            messagebox.showerror("格式錯誤", "貼上的金鑰格式不符！\n設備金鑰應為 16 碼十六進位（例如：A8F2-99CD-31E0-74BA）。", parent=self)
+            return
+        formatted = "-".join([clean_hex[i:i+4] for i in range(0, 16, 4)])
+        self.ent_sk.delete(0, tk.END)
+        self.ent_sk.insert(0, formatted)
+        self.secret_key = formatted
+        set_user_setting(self.user_id, "cloud_secret_key", formatted)
+        messagebox.showinfo("已套用金鑰", f"成功套用雙因子設備金鑰：\n{formatted}\n\n已儲存！現在可與另一台電腦解密同一份雲端存檔。", parent=self)
 
     def copy_web_url(self):
         self.clipboard_clear()
@@ -3868,10 +3932,20 @@ class CloudSyncDialog(tk.Toplevel):
         user = self.ent_user.get().strip()
         pwd = self.ent_pass.get()
         url = self.ent_url.get().strip()
+        sk_input = self.ent_sk.get().strip().upper()
 
         if not user or not pwd:
             messagebox.showerror("錯誤", "請輸入使用者代號與專屬密碼！", parent=self)
             return
+
+        clean_sk_hex = sk_input.replace("-", "").replace(" ", "").replace(":", "")
+        if len(clean_sk_hex) != 16 or not all(c in "0123456789ABCDEF" for c in clean_sk_hex):
+            messagebox.showerror("錯誤", "雙因子設備金鑰 (Secret Key) 格式不正確！\n應為 16 碼十六進位字串（例如：A8F2-99CD-31E0-74BA）。", parent=self)
+            return
+
+        formatted_sk = "-".join([clean_sk_hex[i:i+4] for i in range(0, 16, 4)])
+        self.secret_key = formatted_sk
+        set_user_setting(self.user_id, "cloud_secret_key", formatted_sk)
 
         clean_user = user.strip().lower()
 
@@ -3907,10 +3981,17 @@ class CloudSyncDialog(tk.Toplevel):
 
             # 1. 抓取雲端現有資料進行比對
             ok_f, cloud_data, msg_f = fetch_and_decrypt_from_cloud(clean_user, pwd, url, local_user_id=self.user_id)
+            if not ok_f:
+                self.after(0, lambda: self._on_upload_done(
+                    False,
+                    f"雲端同步中斷 (安全防護生效)：\n\n雲端已有存檔，但無法成功解密！\n\n原因: {msg_f}\n\n為防範覆蓋多台電腦持股資料，系統已嚴格中斷上傳！\n請確認：\n1. 專屬主密碼是否與第一台電腦完全相同。\n2. 設備金鑰 (Secret Key) 是否已複製並貼上第一台電腦的金鑰。"
+                ))
+                return
+
             local_data = gather_full_portfolio_data(user_id=self.user_id)
             decision = "LOCAL_OVERWRITE"
 
-            if ok_f and cloud_data and isinstance(cloud_data, dict) and cloud_data.get("positions"):
+            if cloud_data and isinstance(cloud_data, dict):
                 diff_report = compare_portfolios(local_data, cloud_data)
                 if diff_report.get("has_diff"):
                     dialog_done = threading.Event()

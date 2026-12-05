@@ -113,7 +113,10 @@ MODULE_FILES = [
     "stock_fundamental_service.py",
 
     "fundamental_analyzer_gui.py",
-    "sync_merge_service.py"
+    "sync_merge_service.py",
+    "taiwan_stocks_data.py",
+    "ai_dashboard_service.py",
+    "ai_dashboard_gui.py"
 
 ]
 
@@ -358,6 +361,7 @@ def step_4_package_patch(version: str) -> str:
         (os.path.join("config", "etf_live_cache.json"), "config/etf_live_cache.json"),
 
         ("market_ranking_cache.json", "market_ranking_cache.json"),
+        ("taiwan_stocks_dict.json", "taiwan_stocks_dict.json"),
 
         (os.path.join("plugins", "README.md"), "plugins/README.md"),
 
@@ -416,6 +420,7 @@ def step_5_package_portable_release(version: str) -> str:
         (os.path.join("config", "etf_live_cache.json"), "config/etf_live_cache.json"),
 
         ("market_ranking_cache.json", "market_ranking_cache.json"),
+        ("taiwan_stocks_dict.json", "taiwan_stocks_dict.json"),
 
         (os.path.join("plugins", "README.md"), "plugins/README.md"),
 

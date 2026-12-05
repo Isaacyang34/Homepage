@@ -2,6 +2,7 @@ import math
 import os
 import json
 from typing import Dict, Any, Optional
+from stock_detector import rectify_stock_name
 
 _BROKER_CONFIG_CACHE = None
 
@@ -136,9 +137,12 @@ def calculate_position_pnl(pos: Dict[str, Any],
     if is_etf_flag and nav > 0 and curr_price > 0:
         prem_disc = round((curr_price - nav) / nav * 100, 2)
 
+    raw_name = pos.get("name", "") or quote.get("name", pos["symbol"])
+    clean_name = rectify_stock_name(pos["symbol"], raw_name, pos.get("market", "TW"))
+
     return {
         "symbol": pos["symbol"],
-        "name": pos.get("name", "") or quote.get("name", pos["symbol"]),
+        "name": clean_name,
         "shares": shares,
         "cost_price": cost_price,
         "current_price": curr_price,
