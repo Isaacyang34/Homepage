@@ -1870,7 +1870,15 @@ namespace DynamometerHMI
             // 徹底重置控制字旗標與自動測試狀態，防止停機後安全矩陣反覆誤判運轉中
             lastSy50Cmd1 = 0;
             lastSy50Cmd2 = 0;
+            lastTorquePacketTime = DateTime.Now;
             if (dutyTimer != null && dutyTimer.Enabled) dutyTimer.Stop();
+            if (isBatchDutyActive || isScheduleCooling || batchDutyStage != 0)
+            {
+                if (this.IsHandleCreated && !this.IsDisposed)
+                {
+                    this.BeginInvoke((MethodInvoker)delegate { ResetDutyTestToStandby(true); });
+                }
+            }
             if (tnTimer != null && tnTimer.Enabled)
             {
                 StopTnTest("緊急停機 (E-STOP)", "使用者或系統觸發全局急停");

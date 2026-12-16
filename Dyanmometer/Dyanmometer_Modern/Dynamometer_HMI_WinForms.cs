@@ -2287,21 +2287,30 @@ namespace DynamometerHMI
                     if (cmbTnTimeSpan != null) sb.AppendLine("TimeSpan=" + cmbTnTimeSpan.SelectedIndex);
                 }
 
-                                if (numS1Speed != null)
+                sb.AppendLine("[DutyParams]");
+                if (numS1Speed != null) sb.AppendLine("S1_Speed=" + (int)numS1Speed.Value);
+                if (numS1Torque != null) sb.AppendLine("S1_Torque=" + numS1Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                if (numS2Speed != null) sb.AppendLine("S2_Speed=" + (int)numS2Speed.Value);
+                if (numS2Torque != null) sb.AppendLine("S2_Torque=" + numS2Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                if (numS2DurationMin != null) sb.AppendLine("S2_Duration=" + (int)numS2DurationMin.Value);
+                if (numS2TempThreshold != null) sb.AppendLine("S2_Threshold=" + numS2TempThreshold.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                if (cmbS2TempCh != null) sb.AppendLine("S2_TempCh=" + cmbS2TempCh.SelectedIndex);
+                if (numS6Speed != null) sb.AppendLine("S6_Speed=" + (int)numS6Speed.Value);
+                if (numS6Torque != null) sb.AppendLine("S6_Torque=" + numS6Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                if (numS6CycleMin != null) sb.AppendLine("S6_CycleMin=" + numS6CycleMin.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+                if (numS6Ed != null) sb.AppendLine("S6_Ed=" + (int)numS6Ed.Value);
+                if (numS6Cycles != null) sb.AppendLine("S6_Cycles=" + (int)numS6Cycles.Value);
+                if (cmbS6TempCh != null) sb.AppendLine("S6_TempCh=" + cmbS6TempCh.SelectedIndex);
+                if (chkS1ThermalStop != null) sb.AppendLine("S1_ThermalStop=" + (chkS1ThermalStop.Checked ? "1" : "0"));
+                if (s1MonitoredChannels != null)
                 {
-                    sb.AppendLine("[DutyParams]");
-                    sb.AppendLine("S1_Speed=" + (int)numS1Speed.Value);
-                    sb.AppendLine("S1_Torque=" + numS1Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    sb.AppendLine("S2_Speed=" + (int)numS2Speed.Value);
-                    sb.AppendLine("S2_Torque=" + numS2Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    sb.AppendLine("S2_Duration=" + (int)numS2DurationMin.Value);
-                    sb.AppendLine("S2_Threshold=" + numS2TempThreshold.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    sb.AppendLine("S6_Speed=" + (int)numS6Speed.Value);
-                    sb.AppendLine("S6_Torque=" + numS6Torque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    sb.AppendLine("S6_CycleMin=" + numS6CycleMin.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    sb.AppendLine("S6_Ed=" + (int)numS6Ed.Value);
-                    sb.AppendLine("S6_Cycles=" + (int)numS6Cycles.Value);
+                    string[] chBits = new string[20];
+                    for (int i = 0; i < 20; i++) chBits[i] = (i < s1MonitoredChannels.Length && s1MonitoredChannels[i]) ? "1" : "0";
+                    sb.AppendLine("S1_MonitoredChannels=" + string.Join(",", chBits));
                 }
+                if (chkBatchDutyMode != null) sb.AppendLine("Duty_BatchMode=" + (chkBatchDutyMode.Checked ? "1" : "0"));
+                if (numDutySpeed != null) sb.AppendLine("Duty_Speed=" + (int)numDutySpeed.Value);
+                if (numDutyTorque != null) sb.AppendLine("Duty_Torque=" + numDutyTorque.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
                 if (cmbDutyMode != null)
                 {
                     sb.AppendLine("[DutyTest]");
@@ -3049,20 +3058,80 @@ namespace DynamometerHMI
                     }
                 }
 
-                                if (numS1Speed != null)
                 {
                     decimal v;
-                    if (map.ContainsKey("DutyParams.S1_Speed") && decimal.TryParse(map["DutyParams.S1_Speed"], out v)) numS1Speed.Value = Math.Max(numS1Speed.Minimum, Math.Min(numS1Speed.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S1_Torque") && decimal.TryParse(map["DutyParams.S1_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS1Torque.Value = Math.Max(numS1Torque.Minimum, Math.Min(numS1Torque.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S2_Speed") && decimal.TryParse(map["DutyParams.S2_Speed"], out v)) numS2Speed.Value = Math.Max(numS2Speed.Minimum, Math.Min(numS2Speed.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S2_Torque") && decimal.TryParse(map["DutyParams.S2_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS2Torque.Value = Math.Max(numS2Torque.Minimum, Math.Min(numS2Torque.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S2_Duration") && decimal.TryParse(map["DutyParams.S2_Duration"], out v)) numS2DurationMin.Value = Math.Max(numS2DurationMin.Minimum, Math.Min(numS2DurationMin.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S2_Threshold") && decimal.TryParse(map["DutyParams.S2_Threshold"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS2TempThreshold.Value = Math.Max(numS2TempThreshold.Minimum, Math.Min(numS2TempThreshold.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S6_Speed") && decimal.TryParse(map["DutyParams.S6_Speed"], out v)) numS6Speed.Value = Math.Max(numS6Speed.Minimum, Math.Min(numS6Speed.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S6_Torque") && decimal.TryParse(map["DutyParams.S6_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS6Torque.Value = Math.Max(numS6Torque.Minimum, Math.Min(numS6Torque.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S6_CycleMin") && decimal.TryParse(map["DutyParams.S6_CycleMin"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS6CycleMin.Value = Math.Max(numS6CycleMin.Minimum, Math.Min(numS6CycleMin.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S6_Ed") && decimal.TryParse(map["DutyParams.S6_Ed"], out v)) numS6Ed.Value = Math.Max(numS6Ed.Minimum, Math.Min(numS6Ed.Maximum, v));
-                    if (map.ContainsKey("DutyParams.S6_Cycles") && decimal.TryParse(map["DutyParams.S6_Cycles"], out v)) numS6Cycles.Value = Math.Max(numS6Cycles.Minimum, Math.Min(numS6Cycles.Maximum, v));
+                    isSyncingDutyControls = true;
+                    isSyncingSafetyControls = true;
+                    try
+                    {
+                        if (numS1Speed != null && map.ContainsKey("DutyParams.S1_Speed") && decimal.TryParse(map["DutyParams.S1_Speed"], out v)) numS1Speed.Value = Math.Max(numS1Speed.Minimum, Math.Min(numS1Speed.Maximum, v));
+                        if (numS1Torque != null && map.ContainsKey("DutyParams.S1_Torque") && decimal.TryParse(map["DutyParams.S1_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS1Torque.Value = Math.Max(numS1Torque.Minimum, Math.Min(numS1Torque.Maximum, v));
+                        if (numS2Speed != null && map.ContainsKey("DutyParams.S2_Speed") && decimal.TryParse(map["DutyParams.S2_Speed"], out v)) numS2Speed.Value = Math.Max(numS2Speed.Minimum, Math.Min(numS2Speed.Maximum, v));
+                        if (numS2Torque != null && map.ContainsKey("DutyParams.S2_Torque") && decimal.TryParse(map["DutyParams.S2_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS2Torque.Value = Math.Max(numS2Torque.Minimum, Math.Min(numS2Torque.Maximum, v));
+                        if (numS2DurationMin != null && map.ContainsKey("DutyParams.S2_Duration") && decimal.TryParse(map["DutyParams.S2_Duration"], out v)) numS2DurationMin.Value = Math.Max(numS2DurationMin.Minimum, Math.Min(numS2DurationMin.Maximum, v));
+                        if (numS2TempThreshold != null && map.ContainsKey("DutyParams.S2_Threshold") && decimal.TryParse(map["DutyParams.S2_Threshold"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS2TempThreshold.Value = Math.Max(numS2TempThreshold.Minimum, Math.Min(numS2TempThreshold.Maximum, v));
+                        if (cmbS2TempCh != null && map.ContainsKey("DutyParams.S2_TempCh"))
+                        {
+                            int chIdx;
+                            if (int.TryParse(map["DutyParams.S2_TempCh"], out chIdx) && chIdx >= 0 && chIdx < cmbS2TempCh.Items.Count) cmbS2TempCh.SelectedIndex = chIdx;
+                        }
+                        if (numS6Speed != null && map.ContainsKey("DutyParams.S6_Speed") && decimal.TryParse(map["DutyParams.S6_Speed"], out v)) numS6Speed.Value = Math.Max(numS6Speed.Minimum, Math.Min(numS6Speed.Maximum, v));
+                        if (numS6Torque != null && map.ContainsKey("DutyParams.S6_Torque") && decimal.TryParse(map["DutyParams.S6_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numS6Torque.Value = Math.Max(numS6Torque.Minimum, Math.Min(numS6Torque.Maximum, v));
+                        if (numS6CycleMin != null && map.ContainsKey("DutyParams.S6_CycleMin") && decimal.TryParse(map["DutyParams.S6_CycleMin"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v))
+                        {
+                            decimal clamped = Math.Max(numS6CycleMin.Minimum, Math.Min(numS6CycleMin.Maximum, v));
+                            numS6CycleMin.Value = clamped;
+                            if (numDutyMiniCycleMin != null) numDutyMiniCycleMin.Value = Math.Max(numDutyMiniCycleMin.Minimum, Math.Min(numDutyMiniCycleMin.Maximum, clamped));
+                        }
+                        if (numS6Ed != null && map.ContainsKey("DutyParams.S6_Ed") && decimal.TryParse(map["DutyParams.S6_Ed"], out v))
+                        {
+                            decimal clamped = Math.Max(numS6Ed.Minimum, Math.Min(numS6Ed.Maximum, v));
+                            numS6Ed.Value = clamped;
+                            if (numDutyMiniEd != null) numDutyMiniEd.Value = Math.Max(numDutyMiniEd.Minimum, Math.Min(numDutyMiniEd.Maximum, clamped));
+                        }
+                        if (numS6Cycles != null && map.ContainsKey("DutyParams.S6_Cycles") && decimal.TryParse(map["DutyParams.S6_Cycles"], out v))
+                        {
+                            decimal clamped = Math.Max(numS6Cycles.Minimum, Math.Min(numS6Cycles.Maximum, v));
+                            numS6Cycles.Value = clamped;
+                            if (numDutyMiniCycles != null) numDutyMiniCycles.Value = Math.Max(numDutyMiniCycles.Minimum, Math.Min(numDutyMiniCycles.Maximum, clamped));
+                        }
+                        if (cmbS6TempCh != null && map.ContainsKey("DutyParams.S6_TempCh"))
+                        {
+                            int chIdx;
+                            if (int.TryParse(map["DutyParams.S6_TempCh"], out chIdx) && chIdx >= 0 && chIdx < cmbS6TempCh.Items.Count) cmbS6TempCh.SelectedIndex = chIdx;
+                        }
+                        if (chkS1ThermalStop != null && map.ContainsKey("DutyParams.S1_ThermalStop"))
+                        {
+                            chkS1ThermalStop.Checked = map["DutyParams.S1_ThermalStop"] == "1";
+                        }
+                        if (s1MonitoredChannels != null && map.ContainsKey("DutyParams.S1_MonitoredChannels"))
+                        {
+                            var parts = map["DutyParams.S1_MonitoredChannels"].Split(',');
+                            int cnt = 0;
+                            List<string> selNames = new List<string>();
+                            for (int i = 0; i < 20 && i < parts.Length; i++)
+                            {
+                                s1MonitoredChannels[i] = parts[i].Trim() == "1";
+                                if (s1MonitoredChannels[i]) { cnt++; selNames.Add("CH" + (i + 1)); }
+                            }
+                            if (cnt == 0) { s1MonitoredChannels[0] = true; cnt = 1; selNames.Add("CH1"); }
+                            if (lblS1SelectedChHint != null) lblS1SelectedChHint.Text = string.Format("(已選 {0} 通道: {1})", cnt, string.Join(",", selNames.ToArray()));
+                            if (dutyTempTrend != null) dutyTempTrend.SetChannelVisibility(s1MonitoredChannels);
+                        }
+                        if (chkBatchDutyMode != null && map.ContainsKey("DutyParams.Duty_BatchMode"))
+                        {
+                            chkBatchDutyMode.Checked = map["DutyParams.Duty_BatchMode"] == "1";
+                        }
+                        if (numDutySpeed != null && map.ContainsKey("DutyParams.Duty_Speed") && decimal.TryParse(map["DutyParams.Duty_Speed"], out v)) numDutySpeed.Value = Math.Max(numDutySpeed.Minimum, Math.Min(numDutySpeed.Maximum, v));
+                        if (numDutyTorque != null && map.ContainsKey("DutyParams.Duty_Torque") && decimal.TryParse(map["DutyParams.Duty_Torque"], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) numDutyTorque.Value = Math.Max(numDutyTorque.Minimum, Math.Min(numDutyTorque.Maximum, v));
+                    }
+                    finally
+                    {
+                        isSyncingDutyControls = false;
+                        isSyncingSafetyControls = false;
+                    }
+                    UpdateDutyCoilLimitDisplay();
+                    UpdateS6CalcInfo();
                     UpdateDutyPreflightSummary();
                 }
                 // Duty 工作制測試排版與選項還原 (DutyTest)
@@ -3248,7 +3317,7 @@ namespace DynamometerHMI
                         }
                     }
                 }
-                if (dutyScheduleList.Count == 0)
+                if (!map.ContainsKey("DutySchedule.Count"))
                 {
                     LoadDutyScheduleTemplate(0);
                 }
@@ -5637,6 +5706,7 @@ namespace DynamometerHMI
                     if (numCardTargetSpeed != null && numCardTargetSpeed.Value != numDutyMiniSpd.Value)
                         numCardTargetSpeed.Value = Math.Min(numCardTargetSpeed.Maximum, Math.Max(numCardTargetSpeed.Minimum, numDutyMiniSpd.Value));
                     isSyncingDutyControls = false;
+                    if (isLayoutLoaded) SaveLayoutConfig();
                 }
             };
             Label lDUnit1 = new Label() { Text = "rpm /", AutoSize = true, Margin = new Padding(0, 4, 0, 0), Font = new Font("微軟正黑體", 8f) };
@@ -5650,6 +5720,7 @@ namespace DynamometerHMI
                     if (numCardTargetTorque != null && numCardTargetTorque.Value != numDutyMiniTrq.Value)
                         numCardTargetTorque.Value = Math.Min(numCardTargetTorque.Maximum, Math.Max(numCardTargetTorque.Minimum, numDutyMiniTrq.Value));
                     isSyncingDutyControls = false;
+                    if (isLayoutLoaded) SaveLayoutConfig();
                 }
                 if (pnlS6Diagram != null) pnlS6Diagram.Invalidate();
                 if (pnlS6MiniDiagram != null) pnlS6MiniDiagram.Invalidate();
@@ -7810,6 +7881,39 @@ namespace DynamometerHMI
             }
         }
 
+        private DateTime lastGlobalSafetyPopupTime = DateTime.MinValue;
+
+        private void NotifyGlobalSafetyTrip(string title, string detailMsg)
+        {
+            if ((DateTime.Now - lastGlobalSafetyPopupTime).TotalSeconds < 5.0) return;
+            lastGlobalSafetyPopupTime = DateTime.Now;
+            if (!this.IsHandleCreated || this.IsDisposed) return;
+
+            this.BeginInvoke((MethodInvoker)delegate {
+                try
+                {
+                    if (lblSafetyStatus != null)
+                    {
+                        lblSafetyStatus.Text = " [跳脫] " + title;
+                        lblSafetyStatus.ForeColor = Color.Red;
+                    }
+                    if (lblDutyStatus != null) lblDutyStatus.Text = "【[!] " + title + "】已強制停機！";
+                    if (lblDutyPhaseAction != null) lblDutyPhaseAction.Text = detailMsg;
+                    if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = "【[!] " + title + "】";
+                    if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = detailMsg;
+
+                    if (MessageBox.Show(detailMsg + "\n\n是否立即前往「安全保護設定」調整相關保護參數？", title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    {
+                        using (var dlg = new ClosedLoopControlDialog(this))
+                        {
+                            dlg.ShowDialog(this);
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
         private void CheckSafetyProtectionMatrix()
         {
             if (chkSimMode != null && chkSimMode.Checked) return; // 模擬模式略過實體硬體保護
@@ -7830,8 +7934,12 @@ namespace DynamometerHMI
                 {
                     if ((now - lastTorquePacketTime).TotalSeconds > (double)protTorqueTimeoutSec)
                     {
+                        double gapSec = (now - lastTorquePacketTime).TotalSeconds;
+                        lastTorquePacketTime = now;
                         TriggerGlobalEmergencyStop();
-                        WriteHmiLog("SAFETY_TRIP", string.Format("【[!] 安全保護跳脫】扭力計斷線或反饋逾時 (超過 {0:F1} 秒無數據)，已強制雙機急停！", protTorqueTimeoutSec));
+                        string msg = string.Format("【[!] 安全保護跳脫】扭力計斷線或反饋逾時 (超過 {0:F1} 秒無數據，實測間隔 {1:F1}s)，已強制雙機急停！", protTorqueTimeoutSec, gapSec);
+                        WriteHmiLog("SAFETY_TRIP", msg);
+                        NotifyGlobalSafetyTrip("扭力計斷線/逾時急停保護", msg);
                     }
                 }
             }
@@ -7851,7 +7959,9 @@ namespace DynamometerHMI
                     {
                         TriggerGlobalEmergencyStop();
                         stallStartTime = DateTime.MinValue;
-                        WriteHmiLog("SAFETY_TRIP", string.Format("【[!] 安全保護跳脫】檢測到機械堵轉/失速 (目標轉速 {0} rpm，實測連續 {1:F1} 秒 < {2:F0} rpm)，已強制卸載停機！", maxTargetSpd, protStallDelaySec, protStallSpeedThreshold));
+                        string msg = string.Format("【[!] 安全保護跳脫】檢測到機械堵轉/失速 (目標轉速 {0} rpm，實測連續 {1:F1} 秒 < {2:F0} rpm)，已強制卸載停機！", maxTargetSpd, protStallDelaySec, protStallSpeedThreshold);
+                        WriteHmiLog("SAFETY_TRIP", msg);
+                        NotifyGlobalSafetyTrip("機械堵轉/失速急停保護", msg);
                     }
                 }
                 else
@@ -7906,7 +8016,9 @@ namespace DynamometerHMI
                     {
                         TriggerGlobalEmergencyStop();
                         tempTripStartTime = DateTime.MinValue;
-                        WriteHmiLog("SAFETY_TRIP", string.Format("【[!] 安全保護跳脫】馬達實測溫度連續 {0:F1} 秒達 {1:F1}°C，突破停機極限 ({2:F1}°C)，已強制卸載停機！", protTempDelaySec, maxTemp, protMaxTempThreshold));
+                        string msg = string.Format("【[!] 安全保護跳脫】馬達實測溫度連續 {0:F1} 秒達 {1:F1}°C，突破停機極限 ({2:F1}°C)，已強制卸載停機！", protTempDelaySec, maxTemp, protMaxTempThreshold);
+                        WriteHmiLog("SAFETY_TRIP", msg);
+                        NotifyGlobalSafetyTrip("全域超溫急停保護", msg);
                     }
                 }
                 else

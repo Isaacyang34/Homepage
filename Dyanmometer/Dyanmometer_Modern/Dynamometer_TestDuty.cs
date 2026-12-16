@@ -15,6 +15,61 @@ namespace DynamometerHMI
         // =========================================================================
         // 分頁 3: IEC 60034-1 標準工作制測試 (S1 / S2 / S6 週期圖示與 V/F 雙重定錨)
         // =========================================================================
+        private double s6AnchorTargetSpeed = 0.0;
+        private double s6AnchorTargetTorque = 0.0;
+
+        private void CommitDutyScheduleEdits()
+        {
+            try
+            {
+                if (dgvDutySchedule != null && !dgvDutySchedule.IsDisposed && dgvDutySchedule.IsCurrentCellInEditMode)
+                {
+                    dgvDutySchedule.CommitEdit(DataGridViewDataErrorContexts.Commit);
+                    dgvDutySchedule.EndEdit();
+                }
+            }
+            catch { }
+        }
+
+        private void SyncDutyTargetFromScheduleForMode(int modeIdx)
+        {
+            if (isSyncingDutyControls || isDutyRunning || dutyScheduleList == null || dutyScheduleList.Count == 0) return;
+            string wantType = (modeIdx == 0) ? "S1" : ((modeIdx == 1) ? "S2" : "S6");
+            DutyScheduleStep matched = null;
+            if (dgvDutySchedule != null && dgvDutySchedule.SelectedRows.Count > 0)
+            {
+                int sel = dgvDutySchedule.SelectedRows[0].Index;
+                if (sel >= 0 && sel < dutyScheduleList.Count && dutyScheduleList[sel].TestType == wantType)
+                    matched = dutyScheduleList[sel];
+            }
+            if (matched == null)
+            {
+                for (int i = 0; i < dutyScheduleList.Count; i++)
+                {
+                    if (dutyScheduleList[i].TestType == wantType) { matched = dutyScheduleList[i]; break; }
+                }
+            }
+            if (matched != null)
+            {
+                isSyncingDutyControls = true;
+                try
+                {
+                    if (numDutySpeed != null && matched.Speed > 0)
+                        numDutySpeed.Value = Math.Max(numDutySpeed.Minimum, Math.Min(numDutySpeed.Maximum, (decimal)matched.Speed));
+                    if (numDutyTorque != null && matched.Torque >= 0)
+                        numDutyTorque.Value = Math.Max(numDutyTorque.Minimum, Math.Min(numDutyTorque.Maximum, (decimal)matched.Torque));
+                    if (numDutyMiniSpd != null && numDutySpeed != null)
+                        numDutyMiniSpd.Value = Math.Max(numDutyMiniSpd.Minimum, Math.Min(numDutyMiniSpd.Maximum, numDutySpeed.Value));
+                    if (numDutyMiniTrq != null && numDutyTorque != null)
+                        numDutyMiniTrq.Value = Math.Max(numDutyMiniTrq.Minimum, Math.Min(numDutyMiniTrq.Maximum, numDutyTorque.Value));
+                }
+                finally
+                {
+                    isSyncingDutyControls = false;
+                }
+            }
+        }
+
         private void BuildDutyTab(TabPage tab)
         {
             tab.Controls.Clear();
@@ -408,6 +463,7 @@ namespace DynamometerHMI
 
             Button btnScheduleClear = new Button() { Text = "[清空]", Size = new Size(60, 28), Font = new Font("微軟正黑體", 9.5f, FontStyle.Bold), BackColor = Color.FromArgb(241, 245, 249), Margin = new Padding(2, 2, 4, 0) };
             btnScheduleClear.Click += (s, e) => {
+                CommitDutyScheduleEdits();
                 dutyScheduleList.Clear();
                 UpdateCustomScheduleGridUI();
                 UpdateDutyPreflightSummary();
@@ -489,23 +545,103 @@ namespace DynamometerHMI
                 else if (e.ColumnIndex == 2) // Speed
                 {
                     double spd;
-                    if (double.TryParse(row.Cells[2].Value != null ? row.Cells[2].Value.ToString() : "", out spd) && spd >= 0) st.Speed = spd;
+                    if (double.TryParse(row.Cells[2].Value != null ? row.Cells[2].Value.ToString() : "", out spd) && spd >= 0)
+                    {
+                        st.Speed = spd;
+                        int curMode = (cmbDutyMode != null && cmbDutyMode.SelectedIndex >= 0) ? cmbDutyMode.SelectedIndex : 2;
+                        string curType = (curMode == 0) ? "S1" : ((curMode == 1) ? "S2" : "S6");
+                        if (st.TestType == curType) SyncDutyTargetFromScheduleForMode(curMode);
+                    }
                 }
                 else if (e.ColumnIndex == 3) // Torque
                 {
                     double trq;
-                    if (double.TryParse(row.Cells[3].Value != null ? row.Cells[3].Value.ToString() : "", out trq) && trq >= 0) st.Torque = trq;
-                }
-                else if (e.ColumnIndex == 4) // Duration
-                {
-                    string raw = row.Cells[4].Value != null ? row.Cells[4].Value.ToString() : "";
-                    var m = System.Text.RegularExpressions.Regex.Match(raw, @"\d+");
-                    double d;
-                    if (m.Success && double.TryParse(m.Value, out d) && d > 0)
+                    if (double.TryParse(row.Cells[3].Value != null ? row.Cells[3].Value.ToString() : "", out trq) && trq >= 0)
                     {
-                        if (st.TestType == "S2") st.DurationMin = d;
-                        else if (st.TestType == "S6") st.S6Cycles = (int)d;
+                        st.Torque = trq;
+                        int curMode = (cmbDutyMode != null && cmbDutyMode.SelectedIndex >= 0) ? cmbDutyMode.SelectedIndex : 2;
+                        string curType = (curMode == 0) ? "S1" : ((curMode == 1) ? "S2" : "S6");
+                        if (st.TestType == curType) SyncDutyTargetFromScheduleForMode(curMode);
                     }
+                }
+                else if (e.ColumnIndex == 4) // Duration / S6 Cycles
+                {
+                    string raw = row.Cells[4].Value != null ? row.Cells[4].Value.ToString().Trim() : "";
+                    if (st.TestType == "S2")
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(raw, @"\d+(?:\.\d+)?");
+                        double d;
+                        if (m.Success && double.TryParse(m.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d) && d > 0)
+                        {
+                            st.DurationMin = Math.Max(1.0, Math.Min(300.0, d));
+                            if (numS2DurationMin != null && !isSyncingDutyControls)
+                            {
+                                isSyncingDutyControls = true;
+                                numS2DurationMin.Value = Math.Max(numS2DurationMin.Minimum, Math.Min(numS2DurationMin.Maximum, (decimal)st.DurationMin));
+                                isSyncingDutyControls = false;
+                            }
+                        }
+                    }
+                    else if (st.TestType == "S6")
+                    {
+                        bool parsedAny = false;
+                        var mEd = System.Text.RegularExpressions.Regex.Match(raw, @"(?:ED\s*)?(\d+(?:\.\d+)?)\s*%", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mEd.Success)
+                        {
+                            double edVal;
+                            if (double.TryParse(mEd.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out edVal) && edVal > 0)
+                            {
+                                st.S6EdPercent = Math.Max(1.0, Math.Min(100.0, edVal));
+                                parsedAny = true;
+                            }
+                        }
+                        var mCyc = System.Text.RegularExpressions.Regex.Match(raw, @"(\d+)\s*(?:循環|循|次|c\b)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mCyc.Success)
+                        {
+                            int cycVal;
+                            if (int.TryParse(mCyc.Groups[1].Value, out cycVal) && cycVal > 0)
+                            {
+                                st.S6Cycles = Math.Max(1, Math.Min(50, cycVal));
+                                parsedAny = true;
+                            }
+                        }
+                        var mMin = System.Text.RegularExpressions.Regex.Match(raw, @"(\d+(?:\.\d+)?)\s*(?:分鐘|分|m\b)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mMin.Success)
+                        {
+                            double minVal;
+                            if (double.TryParse(mMin.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out minVal) && minVal > 0)
+                            {
+                                st.S6CycleMin = Math.Max(1.0, Math.Min(60.0, minVal));
+                                parsedAny = true;
+                            }
+                        }
+                        if (!parsedAny)
+                        {
+                            var nums = System.Text.RegularExpressions.Regex.Matches(raw, @"\d+(?:\.\d+)?");
+                            if (nums.Count == 1)
+                            {
+                                double v1;
+                                if (double.TryParse(nums[0].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v1) && v1 > 0)
+                                    st.S6Cycles = Math.Max(1, Math.Min(50, (int)Math.Round(v1)));
+                            }
+                            else if (nums.Count >= 2)
+                            {
+                                double v1, v2;
+                                if (double.TryParse(nums[0].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v1) && v1 > 0)
+                                    st.S6EdPercent = Math.Max(1.0, Math.Min(100.0, v1));
+                                if (double.TryParse(nums[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v2) && v2 > 0)
+                                    st.S6Cycles = Math.Max(1, Math.Min(50, (int)Math.Round(v2)));
+                                if (nums.Count >= 3)
+                                {
+                                    double v3;
+                                    if (double.TryParse(nums[2].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v3) && v3 > 0)
+                                        st.S6CycleMin = Math.Max(1.0, Math.Min(60.0, v3));
+                                }
+                            }
+                        }
+                        SyncS6ControlsFromStep(st);
+                    }
+                    UpdateCustomScheduleGridUI();
                 }
                 else if (e.ColumnIndex == 5) // colStartCondition (啟動條件)
                 {
@@ -534,6 +670,23 @@ namespace DynamometerHMI
                 UpdateDutyPreflightSummary();
                 UpdateDutyThermodynamicEstimates();
                 SaveLayoutConfig();
+            };
+
+            dgvDutySchedule.SelectionChanged += (s, e) => {
+                if (isUpdatingScheduleGrid || isDutyRunning || dgvDutySchedule.SelectedRows.Count == 0) return;
+                int sel = dgvDutySchedule.SelectedRows[0].Index;
+                if (sel < 0 || sel >= dutyScheduleList.Count) return;
+                var st = dutyScheduleList[sel];
+                if (st.TestType == "S6")
+                {
+                    SyncS6ControlsFromStep(st);
+                }
+                else if (st.TestType == "S2" && numS2DurationMin != null && st.DurationMin > 0 && !isSyncingDutyControls)
+                {
+                    isSyncingDutyControls = true;
+                    numS2DurationMin.Value = Math.Max(numS2DurationMin.Minimum, Math.Min(numS2DurationMin.Maximum, (decimal)st.DurationMin));
+                    isSyncingDutyControls = false;
+                }
             };
 
             tlpSchedulePane.Controls.Add(dgvDutySchedule, 0, 1);
@@ -616,6 +769,7 @@ namespace DynamometerHMI
             chkS1ThermalStop.CheckedChanged += (s, e) => {
                 if (btnS1SelectChannels != null) btnS1SelectChannels.Enabled = chkS1ThermalStop.Checked;
                 UpdateDutyPreflightSummary();
+                if (isLayoutLoaded) SaveLayoutConfig();
             };
 
             chkS1CoilOverTemp = new CheckBox() { Text = "線圈超溫停機", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Checked = dutyCoilOverTempEnabled, Margin = new Padding(12, 4, 0, 0) };
@@ -701,7 +855,11 @@ namespace DynamometerHMI
             Label lS2Dur = new Label() { Text = "試驗時長(分鐘):", AutoSize = true, Font = new Font("微軟正黑體", 11.5f, FontStyle.Bold), Margin = new Padding(0, 7, 4, 0) };
             numS2DurationMin = CreateNumericUpDown(Point.Empty, 80, 1, 300, 30, 0, 1);
             numS2DurationMin.Font = new Font("微軟正黑體", 12f, FontStyle.Bold);
-            numS2DurationMin.ValueChanged += (s, e) => UpdateDutyPreflightSummary();
+            numS2DurationMin.ValueChanged += (s, e) => {
+                SyncScheduleStepFromSubTab("S2");
+                UpdateDutyPreflightSummary();
+                if (isLayoutLoaded && !isSyncingDutyControls) SaveLayoutConfig();
+            };
             Label lS2Hint = new Label() { Text = "(S2 運轉轉速與極限轉矩由排程佇列各步獨立設定)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(8, 7, 0, 0) };
             flpS2MainParams.Controls.AddRange(new Control[] { lS2Dur, numS2DurationMin, lS2Hint });
 
@@ -716,11 +874,39 @@ namespace DynamometerHMI
                 cmbS2TempCh.Items.Add(string.Format("CH{0} ({1})", i + 1, cName));
             }
             if (cmbS2TempCh.Items.Count > 0) cmbS2TempCh.SelectedIndex = 0;
+            cmbS2TempCh.SelectedIndexChanged += (s, e) => {
+                UpdateDutyPreflightSummary();
+                if (isLayoutLoaded) SaveLayoutConfig();
+            };
             Label lS2Thresh = new Label() { Text = "閥值(℃):", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Margin = new Padding(8, 6, 2, 0) };
             decimal s2InitThresh = (dutyCoolingType == 0) ? (dutyCoolingRefTemp + dutyMaxTempRise) : ((dutyCoolingType == 2) ? dutyCoilCustomLimit : 130m);
             numS2TempThreshold = CreateNumericUpDown(Point.Empty, 75, 20, 180, s2InitThresh, 1, 0.5m);
             numS2TempThreshold.Font = new Font("微軟正黑體", 11f, FontStyle.Bold);
-            numS2TempThreshold.ValueChanged += (s, e) => UpdateDutyPreflightSummary();
+            numS2TempThreshold.ValueChanged += (s, e) => {
+                if (!isSyncingSafetyControls)
+                {
+                    isSyncingSafetyControls = true;
+                    try
+                    {
+                        dutyCoolingType = 2;
+                        dutyCoilCustomLimit = numS2TempThreshold.Value;
+                        if (cmbDutyCoolingType != null && cmbDutyCoolingType.SelectedIndex != 2)
+                            cmbDutyCoolingType.SelectedIndex = 2;
+                        if (numDutyCoilCustomLimit != null)
+                        {
+                            decimal clamped = Math.Max(numDutyCoilCustomLimit.Minimum, Math.Min(numDutyCoilCustomLimit.Maximum, dutyCoilCustomLimit));
+                            if (numDutyCoilCustomLimit.Value != clamped) numDutyCoilCustomLimit.Value = clamped;
+                        }
+                    }
+                    finally
+                    {
+                        isSyncingSafetyControls = false;
+                    }
+                    UpdateDutyCoilLimitDisplay();
+                    if (isLayoutLoaded) SaveLayoutConfig();
+                }
+                UpdateDutyPreflightSummary();
+            };
             lblS2TempRealtime = new Label() { Text = "實測: --.- ℃", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), ForeColor = Color.FromArgb(30, 64, 175), Margin = new Padding(8, 6, 0, 0) };
 
             chkS2TempStop.CheckedChanged += (s, e) => {
@@ -838,8 +1024,10 @@ namespace DynamometerHMI
             cmbS6TempCh.SelectedIndexChanged += (s, e) => {
                 if (lblDutyTempTrendTitle != null)
                     lblDutyTempTrendTitle.Text = string.Format("當前監控通道: S6 通道 {0} (每10分鐘最高溫熱平衡分析)", cmbS6TempCh.SelectedIndex + 1);
+                UpdateDutyPreflightSummary();
+                if (isLayoutLoaded) SaveLayoutConfig();
             };
-            lblS6TempChHint = new Label() { Text = "(熱平衡通道 | 運轉轉速與加載轉矩由排程佇列給定)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(4, 7, 0, 0) };
+            lblS6TempChHint = new Label() { Text = "(熱平衡通道 | 轉速與轉矩由排程佇列給定；週期/ED%/循環數與排程雙向同步)", AutoSize = true, ForeColor = Color.FromArgb(70, 80, 95), Font = new Font("微軟正黑體", 10.5f, FontStyle.Bold), Margin = new Padding(4, 7, 0, 0) };
             flpS6MainParams.Controls.AddRange(new Control[] { lS6Ch, cmbS6TempCh, lblS6TempChHint });
 
             // Row 1: 週期與 ED% 設定
@@ -854,8 +1042,10 @@ namespace DynamometerHMI
                     numDutyMiniCycleMin.Value = numS6CycleMin.Value;
                     isSyncingDutyControls = false;
                 }
+                SyncScheduleStepFromSubTab("S6");
                 UpdateS6CalcInfo();
                 UpdateDutyPreflightSummary();
+                if (isLayoutLoaded && !isSyncingDutyControls) SaveLayoutConfig();
             };
 
             lblS6EdLabel = new Label() { Text = "ED%:", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Margin = new Padding(8, 6, 2, 0) };
@@ -868,8 +1058,10 @@ namespace DynamometerHMI
                     numDutyMiniEd.Value = numS6Ed.Value;
                     isSyncingDutyControls = false;
                 }
+                SyncScheduleStepFromSubTab("S6");
                 UpdateS6CalcInfo();
                 UpdateDutyPreflightSummary();
+                if (isLayoutLoaded && !isSyncingDutyControls) SaveLayoutConfig();
             };
 
             lblS6CyclesLabel = new Label() { Text = "循環數:", AutoSize = true, Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Margin = new Padding(8, 6, 2, 0) };
@@ -882,7 +1074,9 @@ namespace DynamometerHMI
                     numDutyMiniCycles.Value = numS6Cycles.Value;
                     isSyncingDutyControls = false;
                 }
+                SyncScheduleStepFromSubTab("S6");
                 UpdateDutyPreflightSummary();
+                if (isLayoutLoaded && !isSyncingDutyControls) SaveLayoutConfig();
             };
 
             lblS6CalcInfo = new Label() { Text = "有載T1=4.0m, 空載T2=6.0m", AutoSize = true, ForeColor = Color.FromArgb(3, 105, 161), Font = new Font("微軟正黑體", 11f, FontStyle.Bold), Margin = new Padding(10, 6, 0, 0) };
@@ -1049,6 +1243,7 @@ namespace DynamometerHMI
             tabDutyControl.SelectedIndexChanged += (s, e) => {
                 if (!isDutyRunning)
                 {
+                    CommitDutyScheduleEdits();
                     if (tabDutyControl.SelectedTab == tabDutyMain)
                     {
                         chkBatchDutyMode.Checked = true;
@@ -1059,18 +1254,21 @@ namespace DynamometerHMI
                     {
                         chkBatchDutyMode.Checked = false;
                         cmbDutyMode.SelectedIndex = 0;
+                        SyncDutyTargetFromScheduleForMode(0);
                         btnStartDuty.Text = "[>] 開始 S1 測試";
                     }
                     else if (tabDutyControl.SelectedTab == tabDutyS2)
                     {
                         chkBatchDutyMode.Checked = false;
                         cmbDutyMode.SelectedIndex = 1;
+                        SyncDutyTargetFromScheduleForMode(1);
                         btnStartDuty.Text = "[>] 開始 S2 測試";
                     }
                     else if (tabDutyControl.SelectedTab == tabDutyS6)
                     {
                         chkBatchDutyMode.Checked = false;
                         cmbDutyMode.SelectedIndex = 2;
+                        SyncDutyTargetFromScheduleForMode(2);
                         btnStartDuty.Text = "[>] 開始 S6 測試";
                     }
                 }
@@ -1509,6 +1707,7 @@ namespace DynamometerHMI
                     cnt = 1;
                     selNames.Add("CH1");
                 }
+                if (isLayoutLoaded) SaveLayoutConfig();
                 if (lblS1SelectedChHint != null) lblS1SelectedChHint.Text = string.Format("(已選 {0} 通道: {1})", cnt, string.Join(",", selNames.ToArray()));
                 if (dutyTempTrend != null) dutyTempTrend.SetChannelVisibility(s1MonitoredChannels);
             }
@@ -1543,8 +1742,9 @@ namespace DynamometerHMI
                     for (int i = 0; i < dutyScheduleList.Count; i++)
                     {
                         var st = dutyScheduleList[i];
+                        string s6CycMinTxt = (st.S6CycleMin > 0 ? st.S6CycleMin : 10.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
                         string pStr = (st.TestType == "S2") ? (st.DurationMin.ToString("F0") + "分") :
-                                      ((st.TestType == "S6") ? (string.Format("ED{0:F0}% {1}循", st.S6EdPercent, st.S6Cycles)) : "連續平衡");
+                                      ((st.TestType == "S6") ? (string.Format("ED{0:F0}% {1}循 ({2}分)", st.S6EdPercent, st.S6Cycles, s6CycMinTxt)) : "連續平衡");
                         string condDesc = (st.StartCondition != null && st.StartCondition.Contains("立即"))
                             ? "立即啟動"
                             : string.Format("降溫至 <={0:F1}℃", st.CustomCoolTemp > 0 ? st.CustomCoolTemp : 25.0);
@@ -2045,7 +2245,7 @@ namespace DynamometerHMI
             Label lblMaxRiseUnit = new Label() { Text = "℃", AutoSize = true, Font = new Font("微軟正黑體", 10f), ForeColor = Color.Black, Margin = new Padding(0, 6, 12, 0) };
 
             Label lblCustomLimit = new Label() { Text = "自訂上限:", AutoSize = true, Font = new Font("微軟正黑體", 10f), ForeColor = Color.Black, Margin = new Padding(4, 6, 2, 0) };
-            numDutyCoilCustomLimit = CreateNumericUpDown(Point.Empty, 75, 40, 180, dutyCoilCustomLimit, 1, 1m);
+            numDutyCoilCustomLimit = CreateNumericUpDown(Point.Empty, 75, 20, 180, dutyCoilCustomLimit, 1, 1m);
             numDutyCoilCustomLimit.Font = new Font("微軟正黑體", 10f);
             numDutyCoilCustomLimit.ValueChanged += (s, e) => {
                 dutyCoilCustomLimit = numDutyCoilCustomLimit.Value;
@@ -2939,14 +3139,146 @@ namespace DynamometerHMI
             catch { }
         }
 
-        public void ResetDutyTestToStandby()
+        private void SyncS6ControlsFromStep(DutyScheduleStep st)
+        {
+            if (st == null || st.TestType != "S6" || isSyncingDutyControls) return;
+            isSyncingDutyControls = true;
+            try
+            {
+                if (numS6CycleMin != null && st.S6CycleMin > 0)
+                    numS6CycleMin.Value = Math.Max(numS6CycleMin.Minimum, Math.Min(numS6CycleMin.Maximum, (decimal)st.S6CycleMin));
+                if (numS6Ed != null && st.S6EdPercent > 0)
+                    numS6Ed.Value = Math.Max(numS6Ed.Minimum, Math.Min(numS6Ed.Maximum, (decimal)st.S6EdPercent));
+                if (numS6Cycles != null && st.S6Cycles > 0)
+                    numS6Cycles.Value = Math.Max(numS6Cycles.Minimum, Math.Min(numS6Cycles.Maximum, (decimal)st.S6Cycles));
+                if (numDutyMiniCycleMin != null && st.S6CycleMin > 0)
+                    numDutyMiniCycleMin.Value = Math.Max(numDutyMiniCycleMin.Minimum, Math.Min(numDutyMiniCycleMin.Maximum, (decimal)st.S6CycleMin));
+                if (numDutyMiniEd != null && st.S6EdPercent > 0)
+                    numDutyMiniEd.Value = Math.Max(numDutyMiniEd.Minimum, Math.Min(numDutyMiniEd.Maximum, (decimal)st.S6EdPercent));
+                if (numDutyMiniCycles != null && st.S6Cycles > 0)
+                    numDutyMiniCycles.Value = Math.Max(numDutyMiniCycles.Minimum, Math.Min(numDutyMiniCycles.Maximum, (decimal)st.S6Cycles));
+                UpdateS6CalcInfo();
+            }
+            finally
+            {
+                isSyncingDutyControls = false;
+            }
+        }
+
+        private void SyncScheduleStepFromSubTab(string testType)
+        {
+            if (isSyncingDutyControls || isDutyRunning || isBatchDutyActive || dutyScheduleList == null || dutyScheduleList.Count == 0) return;
+            bool changed = false;
+            int selIdx = (dgvDutySchedule != null && dgvDutySchedule.SelectedRows.Count > 0) ? dgvDutySchedule.SelectedRows[0].Index : -1;
+
+            if (testType == "S6")
+            {
+                double cycMin = (numS6CycleMin != null) ? (double)numS6CycleMin.Value : 10.0;
+                double edVal = (numS6Ed != null) ? (double)numS6Ed.Value : 40.0;
+                int loops = (numS6Cycles != null) ? (int)numS6Cycles.Value : 3;
+
+                if (selIdx >= 0 && selIdx < dutyScheduleList.Count && dutyScheduleList[selIdx].TestType == "S6")
+                {
+                    dutyScheduleList[selIdx].S6CycleMin = cycMin;
+                    dutyScheduleList[selIdx].S6EdPercent = edVal;
+                    dutyScheduleList[selIdx].S6Cycles = loops;
+                    changed = true;
+                }
+                else
+                {
+                    for (int i = 0; i < dutyScheduleList.Count; i++)
+                    {
+                        if (dutyScheduleList[i].TestType == "S6")
+                        {
+                            dutyScheduleList[i].S6CycleMin = cycMin;
+                            dutyScheduleList[i].S6EdPercent = edVal;
+                            dutyScheduleList[i].S6Cycles = loops;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            else if (testType == "S2" && numS2DurationMin != null)
+            {
+                double durMin = (double)numS2DurationMin.Value;
+                if (selIdx >= 0 && selIdx < dutyScheduleList.Count && dutyScheduleList[selIdx].TestType == "S2")
+                {
+                    dutyScheduleList[selIdx].DurationMin = durMin;
+                    changed = true;
+                }
+                else
+                {
+                    int s2Count = 0;
+                    int lastS2Idx = -1;
+                    for (int i = 0; i < dutyScheduleList.Count; i++)
+                    {
+                        if (dutyScheduleList[i].TestType == "S2") { s2Count++; lastS2Idx = i; }
+                    }
+                    if (s2Count == 1 && lastS2Idx >= 0)
+                    {
+                        dutyScheduleList[lastS2Idx].DurationMin = durMin;
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                UpdateCustomScheduleGridUI();
+                UpdateDutyThermodynamicEstimates();
+                SaveLayoutConfig();
+            }
+        }
+
+        private void NavigateToDutySettingsTab(TabPage targetSettingsTab, Control focusControl = null)
+        {
+            try
+            {
+                if (tabControl != null && tabDutyControl != null)
+                {
+                    Control p = tabDutyControl.Parent;
+                    while (p != null && !(p is TabPage && p.Parent == tabControl)) p = p.Parent;
+                    if (p is TabPage) tabControl.SelectedTab = (TabPage)p;
+                }
+                if (tabDutyControl != null)
+                {
+                    tabDutyControl.SelectedTab = targetSettingsTab ?? tabDutySafety;
+                }
+                if (focusControl != null && !focusControl.IsDisposed)
+                {
+                    focusControl.Focus();
+                }
+            }
+            catch { }
+        }
+
+        private void HandleDutyProtectionTrip(string tripMsg, string dialogTitle, TabPage targetSettingsTab = null, Control focusControl = null)
+        {
+            isBatchDutyActive = false;
+            isScheduleCooling = false;
+            batchDutyStage = 0;
+            ResetDutyTestToStandby();
+            string prompt = tripMsg + "\n\n是否立即前往「設定頁面」調整相關保護參數？";
+            if (MessageBox.Show(prompt, dialogTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                NavigateToDutySettingsTab(targetSettingsTab ?? tabDutySafety, focusControl);
+            }
+        }
+
+        public void ResetDutyTestToStandby(bool clearBatchState = true)
         {
             if (this.InvokeRequired)
             {
-                this.BeginInvoke((MethodInvoker)ResetDutyTestToStandby);
+                this.BeginInvoke((MethodInvoker)delegate { ResetDutyTestToStandby(clearBatchState); });
                 return;
             }
             if (dutyTimer != null) dutyTimer.Stop();
+            if (clearBatchState)
+            {
+                isBatchDutyActive = false;
+                isScheduleCooling = false;
+                batchDutyStage = 0;
+            }
             dutyCoilTripStartTime = DateTime.MinValue;
             dutyOverCurrentStartTime = DateTime.MinValue;
             dutySurgeTripStartTime = DateTime.MinValue;
@@ -3719,6 +4051,7 @@ namespace DynamometerHMI
 
         private void BtnStartDuty_Click(object sender, EventArgs e)
         {
+            CommitDutyScheduleEdits();
             bool isFromMini = (sender == btnDutyMiniStart);
             if (((chkBatchDutyMode != null && chkBatchDutyMode.Checked) || (tabDutyControl != null && tabDutyControl.SelectedTab == tabDutyMain)) && !isBatchDutyActive)
             {
@@ -3845,9 +4178,12 @@ namespace DynamometerHMI
                 lblDutyRealtimeElec.Text = "【即時電氣監控】平均電壓: --.- V | 平均電流: --.-- A | 輸入功率: --.-- kW | 功因: -.--- | 輸出功率: --.-- kW | 效率: --.- %";
 
             bool isFromMini = fromMini;
-            SyncAllDutyControls(fromMiniToMain: isFromMini);
-
             int dutyModeIdxCheck = (cmbDutyMode != null && cmbDutyMode.SelectedIndex >= 0) ? cmbDutyMode.SelectedIndex : 2;
+            if (!isFromMini && !isBatchTrigger)
+            {
+                SyncDutyTargetFromScheduleForMode(dutyModeIdxCheck);
+            }
+            SyncAllDutyControls(fromMiniToMain: isFromMini);
             if (numDutySpeed != null && numDutySpeed.Value <= 0) numDutySpeed.Value = 1500m;
             if (numDutyTorque != null && numDutyTorque.Value <= 0) numDutyTorque.Value = (numEquivTn != null && numEquivTn.Value > 0) ? numEquivTn.Value : 15.0m;
             SetDutyControlsReadOnly(true);
@@ -3874,6 +4210,9 @@ namespace DynamometerHMI
 
             if (curRuSpd.HasValue && curRuSpd.Value == 0)
             {
+                isBatchDutyActive = false;
+                isScheduleCooling = false;
+                batchDutyStage = 0;
                 ResetDutyTestToStandby();
                 MessageBox.Show(string.Format("【[!] 硬體ST端子未閉合】\n\n{0} 目前處於 0: nOP (Control Release 斷開)！\n請先閉合機櫃實體 ST 端子開關以放行功率級。", spdDriveName),
                     "硬體安全端子未閉合", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -3881,6 +4220,9 @@ namespace DynamometerHMI
             }
             if (curRuTrq.HasValue && curRuTrq.Value == 0)
             {
+                isBatchDutyActive = false;
+                isScheduleCooling = false;
+                batchDutyStage = 0;
                 ResetDutyTestToStandby();
                 MessageBox.Show(string.Format("【[!] 硬體ST端子未閉合】\n\n{0} 目前處於 0: nOP (Control Release 斷開)！\n請先閉合機櫃實體 ST 端子開關以放行功率級。", trqDriveName),
                     "硬體安全端子未閉合", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -3909,6 +4251,9 @@ namespace DynamometerHMI
 
             if ((curFaultSpd.HasValue && curFaultSpd.Value != 0) || (curFaultTrq.HasValue && curFaultTrq.Value != 0))
             {
+                isBatchDutyActive = false;
+                isScheduleCooling = false;
+                batchDutyStage = 0;
                 ResetDutyTestToStandby();
                 string faultMsg = (curFaultSpd.HasValue && curFaultSpd.Value != 0)
                     ? string.Format("{0} 故障未除 (ru.43={1}: {2})", spdDriveName, curFaultSpd.Value, DecodeKebFaultCode(curFaultSpd.Value))
@@ -4004,6 +4349,19 @@ namespace DynamometerHMI
                 double curLoadedTrqPct = (numS6AnchorLoadedCs18 != null && numS6AnchorLoadedCs18.Value > 0) ? ((double)numS6AnchorLoadedCs18.Value / 10.0) : s6AnchorLoadedTorquePct;
 
                 bool hasValidS6Anchors = (curNoLoadSpd > 0 && curLoadedSpd > 0 && curLoadedTrqPct > 0);
+                if (hasValidS6Anchors && s6AnchorTargetTorque > 0.1 && (Math.Abs(targetTrq - s6AnchorTargetTorque) > 1.0 || Math.Abs(targetSpd - s6AnchorTargetSpeed) > 20.0))
+                {
+                    WriteHmiLog("S6_ANCHOR_RESET", string.Format("【S6 目標變更自動重定錨】新目標 ({0:F0}rpm / {1:F1}Nm) 與原錨點基準 ({2:F0}rpm / {3:F1}Nm) 不同，清除舊加載錨點以重新自適應定錨！",
+                        targetSpd, targetTrq, s6AnchorTargetSpeed, s6AnchorTargetTorque));
+                    s6AnchorLoadedSpeed = 0;
+                    s6AnchorLoadedTorquePct = 0;
+                    s6HasLoadedAnchor = false;
+                    if (numS6AnchorLoadedSpd != null) numS6AnchorLoadedSpd.Value = 0;
+                    if (numS6AnchorLoadedCs18 != null) numS6AnchorLoadedCs18.Value = 0;
+                    if (numDutyMiniS6LoadedSpd != null) numDutyMiniS6LoadedSpd.Value = 0;
+                    if (numDutyMiniS6LoadedCs18 != null) numDutyMiniS6LoadedCs18.Value = 0;
+                    hasValidS6Anchors = false;
+                }
 
                 if (hasValidS6Anchors)
                 {
@@ -4296,9 +4654,11 @@ namespace DynamometerHMI
                 int faultDrive = (lastKebFaultCode1 != 0) ? 1 : 2;
                 int faultCode = (faultDrive == 1) ? lastKebFaultCode1 : lastKebFaultCode2;
                 string faultDriveName = (faultDrive == 1) ? "A載台" : "B載台";
-                WriteHmiLog("DUTY_ABORT", string.Format("【[!] DUTY 測試異常中斷】檢測到 {0} 突發硬體故障報警 (ru.43={1}: {2})，已強制安全卸載停機！",
-                    faultDriveName, faultCode, DecodeKebFaultCode(faultCode)));
+                string faultMsg = string.Format("【[!] DUTY 測試異常中斷】檢測到 {0} 突發硬體故障報警 (ru.43={1}: {2})，已強制安全卸載停機！",
+                    faultDriveName, faultCode, DecodeKebFaultCode(faultCode));
+                WriteHmiLog("DUTY_ABORT", faultMsg);
                 StopDutyTest();
+                HandleDutyProtectionTrip(faultMsg, "變頻器硬體故障停機", tabDutyMain);
                 return;
             }
 
@@ -4471,7 +4831,7 @@ namespace DynamometerHMI
                                 curStepIdx + 1, revThresh, actTorque, actAbsSpd, rampTarget, reverseTorqueTimeoutSec);
                             WriteHmiLog("DUTY_ABORT", abortMsg);
                             StopDutyTest();
-                            MessageBox.Show(abortMsg, "反轉矩異常保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(abortMsg, "反轉矩異常保護", tabDutyMain, numDutyRevTrqThresh);
                             return;
                         }
 
@@ -4613,12 +4973,11 @@ namespace DynamometerHMI
                             WriteHmiLog("OVER_CURRENT_SURGE_TRIP", tripMsg);
 
                             StartGradualAutoStop(spdDrive, trqDrive, "DUTY 突波過電流急停保護", () => {
-                                ResetDutyTestToStandby();
                                 lblDutyStatus.Text = "【[!] 突波過電流跳脫】已安全停機！";
                                 lblDutyPhaseAction.Text = surgeDetail;
                                 if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                                 if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                                MessageBox.Show(tripMsg, "DUTY 突波過電流急停保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                HandleDutyProtectionTrip(tripMsg, "DUTY 突波過電流急停保護", tabDutySafety, numDutySurgeCurrentPct);
                             });
                             return;
                         }
@@ -4673,12 +5032,11 @@ namespace DynamometerHMI
                             WriteHmiLog("OVER_CURRENT_TRIP", tripMsg);
 
                             StartGradualAutoStop(spdDrive, trqDrive, "DUTY 過電流保護跳脫", () => {
-                                ResetDutyTestToStandby();
                                 lblDutyStatus.Text = "【[!] 過電流保護跳脫】已安全停機！";
                                 lblDutyPhaseAction.Text = tripDetail;
                                 if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                                 if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                                MessageBox.Show(tripMsg, "DUTY 過電流保護跳脫", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                HandleDutyProtectionTrip(tripMsg, "DUTY 過電流保護跳脫", tabDutySafety, numDutyOverCurrentPctSafety);
                             });
                             return;
                         }
@@ -4845,8 +5203,6 @@ namespace DynamometerHMI
                         WriteHmiLog("COIL_OVERTEMP_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, string.Format("線圈超溫安全保護停機 ({0}: {1:F1}℃ >= {2:F1}℃)", coilChName, dutyMonitoredTemp, activeCoilLimit), () => {
-                            ResetDutyTestToStandby();
-
                             if (dutyModeIdx == 1)
                             {
                                 s2AnchorSy52 = 0;
@@ -4863,11 +5219,11 @@ namespace DynamometerHMI
 
                             if (isBatchDutyActive)
                             {
-                                AbortBatchDuty(string.Format("{0} 期間觸發線圈超溫保護停機 ({1}: {2:F1}℃ >= {3:F1}℃)！連續排程已中止保護。", modeName, coilChName, dutyMonitoredTemp, activeCoilLimit));
+                                AbortBatchDuty(string.Format("{0} 期間觸發線圈超溫保護停機 ({1}: {2:F1}℃ >= {3:F1}℃)！連續排程已中止保護。", modeName, coilChName, dutyMonitoredTemp, activeCoilLimit), tabDutySafety);
                             }
                             else
                             {
-                                MessageBox.Show(tripMsg, "線圈超溫安全保護停機", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                HandleDutyProtectionTrip(tripMsg, "線圈超溫安全保護停機", tabDutySafety, numDutyMaxTempRise);
                             }
                         });
                         return;
@@ -4908,12 +5264,11 @@ namespace DynamometerHMI
                         WriteHmiLog("BEARING_OVERTEMP_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, "軸承超溫安全停機", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[!] 軸承超溫停機】{0}: {1:F1}℃ >= {2:F1}℃！", maxBearingChName, maxBearingTemp, limitBrgTemp);
                             lblDutyPhaseAction.Text = "軸承超溫已安全停機";
                             if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                             if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                            MessageBox.Show(tripMsg, "軸承超溫安全停機", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(tripMsg, "軸承超溫安全停機", tabDutySafety, numDutyBearingTripTempSafety);
                         });
                         return;
                     }
@@ -4956,12 +5311,11 @@ namespace DynamometerHMI
                     WriteHmiLog("BEARING_DIFF_RATE_TRIP", tripMsg);
 
                     StartGradualAutoStop(spdDrive, trqDrive, "軸承溫差發散防咬死停機", () => {
-                        ResetDutyTestToStandby();
                         lblDutyStatus.Text = string.Format("【[!] 軸承溫差發散停機】{0} 斜率 +{1:F1}℃/min！", activeBrgSide, brgDivergenceRate);
                         lblDutyPhaseAction.Text = "軸承單側異常乾磨摩擦，已提前停機防咬死";
                         if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                         if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                        MessageBox.Show(tripMsg, "前後軸承溫差發散保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        HandleDutyProtectionTrip(tripMsg, "前後軸承溫差發散保護", tabDutySafety, numDutyBrgDiffRateSafety);
                     });
                     return;
                 }
@@ -4998,12 +5352,11 @@ namespace DynamometerHMI
                         WriteHmiLog("BEARING_DIFF_DEV_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, "軸承基準溫差偏移停機", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[!] 軸承基準溫差偏移停機】偏離 {0:F1}℃！", devFromBase);
                             lblDutyPhaseAction.Text = "軸承熱平衡破壞，已提前停機防咬死";
                             if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                             if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                            MessageBox.Show(tripMsg, "軸承基準溫差偏移保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(tripMsg, "軸承基準溫差偏移保護", tabDutySafety);
                         });
                         return;
                     }
@@ -5054,12 +5407,11 @@ namespace DynamometerHMI
                         WriteHmiLog("BEARING_FUSION_FAST_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, "軸承摩擦多物理融合極速熔斷", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[!] 軸承咬死極速熔斷】Kt -{0:F1}% 溫差 +{1:F1}℃/m！", ktDropFusionPct, brgDivergenceRate);
                             lblDutyPhaseAction.Text = "軸承微咬死多物理交集確診，已極速停機保護";
                             if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                             if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                            MessageBox.Show(tripMsg, "軸承突發摩擦咬死極速熔斷", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(tripMsg, "軸承突發摩擦咬死極速熔斷", tabDutySafety);
                         });
                         return;
                     }
@@ -5103,12 +5455,11 @@ namespace DynamometerHMI
                         WriteHmiLog("BEARING_THERMAL_INVERSION_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, "軸承熱源逆轉防咬死停機", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[!] 軸承異常生熱停機】{0} ({1:F1}℃) > 線圈 ({2:F1}℃)！", maxBearingChName, maxBearingTemp, dutyMonitoredTemp);
                             lblDutyPhaseAction.Text = "軸承潤滑失效乾磨，已提前停機防咬死";
                             if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                             if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                            MessageBox.Show(tripMsg, "軸承熱源逆轉異常停機", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(tripMsg, "軸承熱源逆轉異常停機", tabDutySafety);
                         });
                         return;
                     }
@@ -5151,12 +5502,11 @@ namespace DynamometerHMI
                         WriteHmiLog("DUTY_STALL_SPEED_DROP_TRIP", tripMsg);
 
                         StartGradualAutoStop(spdDrive, trqDrive, "穩態轉速失步卡死保護", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[!] 穩態轉速失步卡死】實測 {0:F0} rpm < 目標 {1:F0} rpm！", actAbsSpd, targetSpd);
                             lblDutyPhaseAction.Text = "轉速急遽跌落卡死，已緊急安全卸載";
                             if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                             if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                            MessageBox.Show(tripMsg, "穩態轉速失步卡死保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            HandleDutyProtectionTrip(tripMsg, "穩態轉速失步卡死保護", tabDutySafety, numDutyStallDropSpdSafety);
                         });
                         return;
                     }
@@ -5209,12 +5559,11 @@ namespace DynamometerHMI
                             WriteHmiLog("KT_DEGRADATION_FRICTION_TRIP", tripMsg);
 
                             StartGradualAutoStop(spdDrive, trqDrive, "Kt 衰退機械摩擦保護", () => {
-                                ResetDutyTestToStandby();
                                 lblDutyStatus.Text = string.Format("【[!] Kt異常衰退停機】Kt={0:F2} 衰退 {1:F1}%！", curKt, ktDropPct);
                                 lblDutyPhaseAction.Text = "機械摩擦阻力增加，已提前安全停機防抱死";
                                 if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                                 if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
-                                MessageBox.Show(tripMsg, "Kt 異常衰退/機械摩擦保護", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                HandleDutyProtectionTrip(tripMsg, "Kt 異常衰退/機械摩擦保護", tabDutySafety, numDutyKtDropPercentSafety);
                             });
                             return;
                         }
@@ -5483,6 +5832,8 @@ namespace DynamometerHMI
                             // 記錄【加載轉速錨點】與【加載轉矩錨點】
                             s6AnchorLoadedSpeed = s6CurrentSpeedCmd;
                             s6AnchorLoadedTorquePct = s6AdaptedTorquePct;
+                            s6AnchorTargetSpeed = targetSpd;
+                            s6AnchorTargetTorque = targetTrq;
                             s6HasLoadedAnchor = true;
 
                             if (numS6AnchorLoadedSpd != null) numS6AnchorLoadedSpd.Value = (decimal)s6AnchorLoadedSpeed;
@@ -5612,10 +5963,10 @@ namespace DynamometerHMI
                         }
                         WriteHmiLog("S6_OVERTEMP", string.Format("【[停機] S6 嚴重超溫保護】監控溫度達 {0:F1} ℃ >= 停機門檻 {1:F1} ℃，啟動安全停機！", dutyMonitoredTemp, tripThresh));
                         StartGradualAutoStop(spdDrive, trqDrive, "S6 嚴重超溫停機保護", () => {
-                            ResetDutyTestToStandby();
                             lblDutyStatus.Text = string.Format("【[停機] 嚴重超溫停機】實測 {0:F1} ℃ >= 停機門檻 {1:F1} ℃！", dutyMonitoredTemp, tripThresh);
                             lblDutyPhaseAction.Text = "超溫停機保護已生效，雙機已降載停機。";
-                            MessageBox.Show(string.Format("【S6 超溫安全停機保護】\r\n\r\n監控通道實測溫度已達 {0:F1} ℃，超過設定之停機門檻 {1:F1} ℃！\r\n系統已自動執行安全降載停機保護。", dutyMonitoredTemp, tripThresh), "S6 超溫安全停機", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            string tripMsg = string.Format("【S6 超溫安全停機保護】\r\n\r\n監控通道實測溫度已達 {0:F1} ℃，超過設定之停機門檻 {1:F1} ℃！\r\n系統已自動執行安全降載停機保護。", dutyMonitoredTemp, tripThresh);
+                            HandleDutyProtectionTrip(tripMsg, "S6 超溫安全停機", tabDutySafety, numDutyMaxTempRise);
                         });
                         return;
                     }
@@ -5829,7 +6180,7 @@ namespace DynamometerHMI
                                     StopManualRecording(showPrompt: false);
                                 }
                                 StartGradualAutoStop(spdDrive, trqDrive, "S6熱平衡達標(含追加確認週期溫差<=1.0℃)", () => {
-                                    ResetDutyTestToStandby();
+                                    ResetDutyTestToStandby(clearBatchState: false);
 
                                     RecordAndExtrapolateS6(confirmPeak);
                                     string s6ReportPath = SaveDutyTestReportCsv("S6", showDialog: false);
@@ -5937,7 +6288,7 @@ namespace DynamometerHMI
                                 StopManualRecording(showPrompt: false);
                             }
                             StartGradualAutoStop(spdDrive, trqDrive, "S6週期試驗全部完成", () => {
-                                ResetDutyTestToStandby();
+                                ResetDutyTestToStandby(clearBatchState: false);
 
                                 RecordAndExtrapolateS6(s6CurrentCyclePeakTemp);
                                 string s6ReportPath = SaveDutyTestReportCsv("S6", showDialog: false);
@@ -6180,7 +6531,7 @@ namespace DynamometerHMI
                                 StopManualRecording(showPrompt: false);
                             }
                             StartGradualAutoStop(spdDrive, trqDrive, "S1熱平衡達標(最高溫30min溫差<1.0℃)", () => {
-                                ResetDutyTestToStandby();
+                                ResetDutyTestToStandby(clearBatchState: false);
 
                                 string s1ReportPath = SaveDutyTestReportCsv("S1", showDialog: false);
 
@@ -6219,14 +6570,21 @@ namespace DynamometerHMI
                         StopManualRecording(showPrompt: false);
                     }
                     StartGradualAutoStop(spdDrive, trqDrive, "S1達到最大運轉時間停機", () => {
-                        ResetDutyTestToStandby();
+                        ResetDutyTestToStandby(clearBatchState: false);
 
                         lblDutyStatus.Text = "[完成] S1 連續工作制已達設定運轉上限！";
                         lblDutyPhaseAction.Text = "已達保護時限，已平緩降載降速停機。";
                         if (lblDutyMiniStatus != null) lblDutyMiniStatus.Text = lblDutyStatus.Text;
                         if (lblDutyMiniPhaseAction != null) lblDutyMiniPhaseAction.Text = lblDutyPhaseAction.Text;
 
-                        MessageBox.Show("S1 連續工作制已達到安全運轉時限，已平滑停機！", "試驗完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        if (isBatchDutyActive)
+                        {
+                            AdvanceBatchAfterS1();
+                        }
+                        else
+                        {
+                            MessageBox.Show("S1 連續工作制已達到安全運轉時限，已平滑停機！", "試驗完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
                     });
                     return;
                 }
@@ -6333,7 +6691,12 @@ namespace DynamometerHMI
                                 s2AnchorSy52, s2AnchorCs18, s2AnchorCs18 / 10.0));
 
                             StartGradualAutoStop(spdDrive, trqDrive, "S2錨點偵測成功停機", () => {
+                                if (isBatchDutyActive && dutyScheduleList != null && dutyScheduleCurrentIndex >= 0 && dutyScheduleCurrentIndex < dutyScheduleList.Count)
+                                {
+                                    dutyScheduleList[dutyScheduleCurrentIndex].Status = "錨點已記錄 (待啟動)";
+                                }
                                 ResetDutyTestToStandby();
+                                UpdateCustomScheduleGridUI();
 
                                 lblDutyStatus.Text = string.Format("[錨點已記錄] SY52={0} rpm, CS18={1} ‰", s2AnchorSy52, s2AnchorCs18);
                                 lblDutyPhaseAction.Text = "錨點偵測成功並已停機！下次按下「開始」將直接套用此錨點運轉。";
@@ -6453,8 +6816,6 @@ namespace DynamometerHMI
                                 StopManualRecording(showPrompt: false);
                             }
                             StartGradualAutoStop(spdDrive, trqDrive, string.Format("S2溫度超限保護 (CH{0}={1:F1}℃ >= {2:F1}℃)", chIdx + 1, currentChTemp, threshold), () => {
-                                ResetDutyTestToStandby();
-
                                 //  依要求：S2 完成一個執行流程後自動歸零錨點
                                 s2AnchorSy52 = 0;
                                 s2AnchorCs18 = 0;
@@ -6471,11 +6832,12 @@ namespace DynamometerHMI
 
                                 if (isBatchDutyActive)
                                 {
-                                    AbortBatchDuty(string.Format("S2 測試期間觸發超溫保護停機 (CH{0}: {1:F1}℃ >= {2:F1}℃)！連續排程已中止保護。", chIdx + 1, currentChTemp, threshold));
+                                    AbortBatchDuty(string.Format("S2 測試期間觸發超溫保護停機 (CH{0}: {1:F1}℃ >= {2:F1}℃)！連續排程已中止保護。", chIdx + 1, currentChTemp, threshold), tabDutySafety);
                                 }
                                 else
                                 {
-                                    MessageBox.Show(string.Format("S2 短時工作制測試觸發溫度保護停機！\n\n監控通道: CH{0}\n實測溫度: {1:F1} ℃\n設定閥值: {2:F1} ℃\n\n已自動平緩降載降速並停止運轉，S2 錨點數據已自動歸零。", chIdx + 1, currentChTemp, threshold), "溫度保護停機", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                    string tripMsg = string.Format("S2 短時工作制測試觸發溫度保護停機！\n\n監控通道: CH{0}\n實測溫度: {1:F1} ℃\n設定閥值: {2:F1} ℃\n\n已自動平緩降載降速並停止運轉，S2 錨點數據已自動歸零。", chIdx + 1, currentChTemp, threshold);
+                                    HandleDutyProtectionTrip(tripMsg, "溫度保護停機", tabDutySafety, numDutyMaxTempRise);
                                 }
                             });
                             return;
@@ -6491,7 +6853,7 @@ namespace DynamometerHMI
                             StopManualRecording(showPrompt: false);
                         }
                         StartGradualAutoStop(spdDrive, trqDrive, "S2短時工作制時間截止", () => {
-                            ResetDutyTestToStandby();
+                            ResetDutyTestToStandby(clearBatchState: false);
 
                             RecordAndExtrapolateS2();
                             string s2ReportPath = SaveDutyTestReportCsv("S2", showDialog: false);
@@ -6915,14 +7277,65 @@ namespace DynamometerHMI
 
         private double GetCurrentPeakTemp()
         {
+            int dummyCh;
+            return GetCurrentPeakTemp(out dummyCh, null);
+        }
+
+        private double GetCurrentPeakTemp(out int peakChIdx, string testType)
+        {
+            peakChIdx = 0;
             double maxT = -999.0;
             if (gbdChTemps != null)
             {
-                for (int i = 0; i < gbdChTemps.Length && i < 20; i++)
+                bool[] mask = new bool[20];
+                bool hasMask = false;
+                if (s1MonitoredChannels != null)
                 {
-                    double t = gbdChTemps[i];
-                    if (t > -40.0 && t < 400.0 && Math.Abs(t) > 0.01 && t > maxT)
-                        maxT = t;
+                    for (int i = 0; i < s1MonitoredChannels.Length && i < 20; i++)
+                    {
+                        if (s1MonitoredChannels[i])
+                        {
+                            mask[i] = true;
+                            hasMask = true;
+                        }
+                    }
+                }
+                if (testType == "S2" && cmbS2TempCh != null && cmbS2TempCh.SelectedIndex >= 0 && cmbS2TempCh.SelectedIndex < 20)
+                {
+                    mask[cmbS2TempCh.SelectedIndex] = true;
+                    hasMask = true;
+                }
+                else if (testType == "S6" && cmbS6TempCh != null && cmbS6TempCh.SelectedIndex >= 0 && cmbS6TempCh.SelectedIndex < 20)
+                {
+                    mask[cmbS6TempCh.SelectedIndex] = true;
+                    hasMask = true;
+                }
+
+                if (hasMask)
+                {
+                    for (int i = 0; i < gbdChTemps.Length && i < 20; i++)
+                    {
+                        if (!mask[i]) continue;
+                        double t = gbdChTemps[i];
+                        if (t > -40.0 && t < 300.0 && Math.Abs(t) > 0.01 && t > maxT)
+                        {
+                            maxT = t;
+                            peakChIdx = i;
+                        }
+                    }
+                }
+
+                if (maxT < -100.0)
+                {
+                    for (int i = 0; i < gbdChTemps.Length && i < 20; i++)
+                    {
+                        double t = gbdChTemps[i];
+                        if (t > -40.0 && t < 300.0 && Math.Abs(t) > 0.01 && t > maxT)
+                        {
+                            maxT = t;
+                            peakChIdx = i;
+                        }
+                    }
                 }
             }
             if (maxT < -100.0) maxT = actTemp;
@@ -6947,7 +7360,11 @@ namespace DynamometerHMI
                     string durStr = "";
                     if (st.TestType == "S1") durStr = "熱平衡 / 手動";
                     else if (st.TestType == "S2") durStr = st.DurationMin.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " 分鐘";
-                    else if (st.TestType == "S6") durStr = "ED" + st.S6EdPercent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "% " + st.S6Cycles.ToString() + "循環";
+                    else if (st.TestType == "S6")
+                    {
+                        string cycMinStr = (st.S6CycleMin > 0 ? st.S6CycleMin : 10.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        durStr = "ED" + st.S6EdPercent.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "% " + st.S6Cycles.ToString() + "循 (" + cycMinStr + "分)";
+                    }
 
                     string condStr = (st.StartCondition != null && st.StartCondition.Contains("立即")) ? "立即啟動" : "降溫啟動";
                     string tempStr = (condStr == "立即啟動") ? "--" : (st.CustomCoolTemp > 0 ? st.CustomCoolTemp : 25.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
@@ -7204,7 +7621,8 @@ namespace DynamometerHMI
                 needsCooling = false;
             }
 
-            double curPeak = GetCurrentPeakTemp();
+            int curPeakCh = 0;
+            double curPeak = GetCurrentPeakTemp(out curPeakCh, step.TestType);
 
             if (needsCooling)
             {
@@ -7368,7 +7786,7 @@ namespace DynamometerHMI
             );
         }
 
-        private void AbortBatchDuty(string reason)
+        private void AbortBatchDuty(string reason, TabPage targetSettingsTab = null)
         {
             isBatchDutyActive = false;
             isScheduleCooling = false;
@@ -7385,7 +7803,10 @@ namespace DynamometerHMI
             int spdDrive = (dutyRole == 1) ? 2 : 1;
             int trqDrive = (spdDrive == 1) ? 2 : 1;
             StartGradualAutoStop(spdDrive, trqDrive, "連續排程中止: " + reason, null);
-            MessageBox.Show(reason, "連續排程中止", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (MessageBox.Show(reason + "\n\n是否立即前往「設定頁面」調整相關保護參數？", "連續排程中止", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                NavigateToDutySettingsTab(targetSettingsTab ?? tabDutySafety);
+            }
         }
 
         private void ProcessBatchDutyCooling()
@@ -7395,26 +7816,41 @@ namespace DynamometerHMI
             int s = batchCoolingElapsedSec % 60;
             string timeStr = string.Format("{0:D2}:{1:D2}", m, s);
 
-            double curMaxTemp = GetCurrentPeakTemp();
-            int maxCh = 0;
-            if (s1MonitoredChannels != null)
-            {
-                for (int i = 0; i < s1MonitoredChannels.Length && i < 20; i++)
-                {
-                    if (s1MonitoredChannels[i] && gbdChTemps != null && i < gbdChTemps.Length)
-                    {
-                        if (gbdChTemps[i] > curMaxTemp - 0.01) maxCh = i;
-                    }
-                }
-            }
-
-            if (dutyScheduleCurrentIndex >= dutyScheduleList.Count) return;
+            if (dutyScheduleCurrentIndex < 0 || dutyScheduleCurrentIndex >= dutyScheduleList.Count) return;
             var curStep = dutyScheduleList[dutyScheduleCurrentIndex];
+
+            int maxCh = 0;
+            double curMaxTemp = GetCurrentPeakTemp(out maxCh, curStep.TestType);
+
+            // 保持溫度趨勢圖與即時溫度標籤於冷卻期間持續刷新，避免畫面與溫度偵測看似卡住
+            if (dutyTempTrend != null && !dutyTempTrend.IsDisposed && gbdChTemps != null)
+            {
+                dutyTempTrend.AddSample(DateTime.Now, gbdChTemps);
+            }
+            if (lblDutyTempRealtimeVal != null && !lblDutyTempRealtimeVal.IsDisposed)
+            {
+                lblDutyTempRealtimeVal.Text = string.Format("實測最高: CH{0} {1:F1} ℃ (冷卻中)", maxCh + 1, curMaxTemp);
+                lblDutyTempRealtimeVal.ForeColor = Color.FromArgb(2, 132, 199);
+            }
+            if (lblS2TempRealtime != null && !lblS2TempRealtime.IsDisposed && cmbS2TempCh != null && cmbS2TempCh.SelectedIndex >= 0 && gbdChTemps != null && cmbS2TempCh.SelectedIndex < gbdChTemps.Length)
+            {
+                lblS2TempRealtime.Text = string.Format("實測: {0:F1} ℃", gbdChTemps[cmbS2TempCh.SelectedIndex]);
+            }
+            if (lblS6TempRealtime != null && !lblS6TempRealtime.IsDisposed && cmbS6TempCh != null && cmbS6TempCh.SelectedIndex >= 0 && gbdChTemps != null && cmbS6TempCh.SelectedIndex < gbdChTemps.Length)
+            {
+                lblS6TempRealtime.Text = string.Format("實測: {0:F1} ℃", gbdChTemps[cmbS6TempCh.SelectedIndex]);
+            }
+            if (lblDutyLiveStage != null)
+                lblDutyLiveStage.Text = string.Format("目前階段：【排程 {0}/{1}】{2} 前置冷卻降溫中", dutyScheduleCurrentIndex + 1, dutyScheduleList.Count, curStep.TestType);
+            if (lblDutyLiveCountdown != null)
+                lblDutyLiveCountdown.Text = string.Format("冷卻耗時：{0} | 目前最高溫 CH{1}: {2:F1}℃", timeStr, maxCh + 1, curMaxTemp);
+            if (lblDutyLiveTargetActual != null)
+                lblDutyLiveTargetActual.Text = string.Format("啟動目標：{0}", scheduleCoolingIsAir ? "<= AT+1.5℃" : ("<= " + scheduleCoolingTargetTemp.ToString("F1") + "℃"));
 
             if (lblDutyLiveCooling != null)
             {
-                lblDutyLiveCooling.Text = string.Format("冷卻狀態: 前置降溫中 (目前 {0:F1}℃ -> 目標 {1})",
-                    curMaxTemp, scheduleCoolingIsAir ? "<=AT+1.5℃" : ("<=" + scheduleCoolingTargetTemp.ToString("F1") + "℃"));
+                lblDutyLiveCooling.Text = string.Format("冷卻狀態: 前置降溫中 (CH{0}: {1:F1}℃ -> 目標 {2})",
+                    maxCh + 1, curMaxTemp, scheduleCoolingIsAir ? "<=AT+1.5℃" : ("<=" + scheduleCoolingTargetTemp.ToString("F1") + "℃"));
             }
 
             if (scheduleCoolingIsAir)
@@ -7478,6 +7914,12 @@ namespace DynamometerHMI
             }
             else
             {
+                curStep.Status = string.Format("冷卻中 (CH{0}:{1:F1}℃ -> {2:F1}℃)", maxCh + 1, curMaxTemp, scheduleCoolingTargetTemp);
+                if (dgvDutySchedule != null && dutyScheduleCurrentIndex < dgvDutySchedule.Rows.Count)
+                {
+                    dgvDutySchedule.Rows[dutyScheduleCurrentIndex].Cells["colStatus"].Value = curStep.Status;
+                }
+
                 lblDutyStatus.Text = string.Format("[排程 {0}/{1}] 準備執行 {2}！冷卻降溫中 (已冷卻 {3})", dutyScheduleCurrentIndex + 1, dutyScheduleList.Count, curStep.TestType, timeStr);
                 lblDutyPhaseAction.Text = string.Format("目前最高溫 CH{0}: {1:F1}℃ -> 前置條件 <= {2:F1}℃", maxCh + 1, curMaxTemp, scheduleCoolingTargetTemp);
                 if (lblBatchProgressDetail != null)
